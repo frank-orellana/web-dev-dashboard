@@ -118,10 +118,14 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
     assert.ok(setCookie.includes(`${DEVICE_COOKIE_NAME}=`));
     assert.ok(setCookie.includes('HttpOnly'));
     const cookiePair = setCookie.split(';')[0];
-    const { device } = (await pairRes.json()) as { device: { id: string; name: string } };
+    const { device, token } = (await pairRes.json()) as {
+      device: { id: string; name: string };
+      token: string;
+    };
     assert.equal(device.name, 'Lando Phone');
+    assert.ok(token && token.length > 20, 'pair response should return bearer token for CLI/agent clients');
 
-    // 4. Phone can now access /state with its cookie
+    // 4. Phone can now access /state with its cookie AND remote agent can use Authorization: Bearer
     const okRes = await fetch(`${base}/state`, {
       headers: {
         'x-test-remote': '192.168.1.50',
@@ -129,6 +133,14 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
       },
     });
     assert.equal(okRes.status, 200);
+
+    const bearerRes = await fetch(`${base}/health`, {
+      headers: {
+        'x-test-remote': '192.168.1.50',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    assert.equal(bearerRes.status, 200);
 
     // 5. Revoking the device immediately blocks the phone again
     const revRes = await fetch(`${base}/devices/${encodeURIComponent(device.id)}`, {

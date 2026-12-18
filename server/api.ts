@@ -60,6 +60,7 @@ function resolvePort(req: IncomingMessage, configuredPort?: number): number {
  */
 export function createConsoleApiHandler(manager: ConsoleManager, options: ConsoleApiOptions = {}) {
   const devices = options.devices ?? new DeviceStore();
+  const startedAt = Date.now();
 
   function authenticate(req: IncomingMessage): {
     ok: boolean;
@@ -129,7 +130,8 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
           'Set-Cookie',
           `${DEVICE_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
         );
-        sendJson(res, 200, { ok: true, device });
+        // Return token once at pairing time so non-browser apps/agents can use Authorization: Bearer <token>.
+        sendJson(res, 200, { ok: true, device, token: rawToken });
         return true;
       }
 
@@ -143,6 +145,108 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         ...manager.getSnapshot(),
         network: buildNetworkInfo(req, auth),
       });
+
+      // GET /console-api or /console-api/ (compact endpoint index for agents)
+      if (method === 'GET' && path === '/') {
+        sendJson(res, 200, {
+          ok: true,
+          auth: { isLocal: auth.isLocal, deviceId: auth.device?.id },
+          endpoints: [
+            'GET /console-api/health',
+            'GET /console-api/services?env=<id>&path=<dir>',
+            'GET /console-api/services/:envId/:serviceId?tail=30',
+            'POST /console-api/services/:envId/:serviceId/ensure',
+            'POST /console-api/services/:envId/:serviceId/start?wait=true',
+            'POST /console-api/services/:envId/:serviceId/stop',
+            'POST /console-api/services/:envId/:serviceId/restart?wait=true',
+            'GET /console-api/state',
+            'GET /console-api/logs/:key?tail=50',
+            'POST /console-api/scripts/:envId/:scriptName/run',
+            'POST /console-api/scripts/:envId/:scriptName/stop',
+            'POST /console-api/console/restart',
+            'POST /console-api/console/stop',
+          ],
+        });
+        return true;
+      }
+
+      // GET /console-api/health (or /ping) — lightweight check for agents & apps
+      if (method === 'GET' && (path === '/health' || path === '/ping')) {
+        const snap = manager.getSnapshot();
+        sendJson(res, 200, {
+          ok: true,
+          pid: process.pid,
+          port: resolvePort(req, options.port),
+          uptimeMs: Date.now() - startedAt,
+          primaryEnvId: snap.primaryEnvId,
+          environments: snap.environments.map((e) => ({
+            id: e.id,
+            name: e.name,
+            path: e.path,
+            exists: e.exists,
+          })),
+        });
+        return true;
+      }
+
+      // GET /console-api/services — compact status list for one environment (by ?env or ?path)
+      if (method === 'GET' && path === '/services') {
+        if (url.searchParams.get('refresh') === 'true') {
+          await manager.refreshHealth();
+        }
+        const envId = manager.resolveEnvId(
+          url.searchParams.get('env') ?? undefined,
+          url.searchParams.get('path') ?? undefined,
+        );
+        const snap = manager.getSnapshot();
+        const env = snap.environments.find((e) => e.id === envId);
+        if (!env) {
+          sendJson(res, 404, { error: `Environment not found: ${envId}` });
+          return true;
+        }
+        sendJson(res, 200, {
+          envId: env.id,
+          name: env.name,
+          path: env.path,
+          services: env.services.map((s) => ({
+            id: s.id,
+            kind: s.kind,
+            name: s.name,
+            state: s.status.state,
+            managed: s.status.managed,
+            url: s.status.detectedUrl || s.url,
+            pid: s.status.pid,
+            health: s.status.health,
+            externalEnvName: s.status.externalEnvName,
+            externalPath: s.status.externalPath,
+            logKey: s.status.logKey,
+          })),
+        });
+        return true;
+      }
+
+      // GET /console-api/services/:envId/:serviceId — single service status + optional tail logs
+      const singleSvcMatch = /^\/services\/([^/]+)\/([^/]+)$/.exec(path);
+      if (method === 'GET' && singleSvcMatch) {
+        const envId = manager.resolveEnvId(
+          decodeURIComponent(singleSvcMatch[1]),
+          url.searchParams.get('path') ?? undefined,
+        );
+        const serviceId = decodeURIComponent(singleSvcMatch[2]);
+        if (url.searchParams.get('refresh') === 'true') {
+          await manager.refreshHealth();
+        }
+        const service = manager.getServiceSnapshot(envId, serviceId);
+        const tail = Number(url.searchParams.get('tail') ?? 0);
+        const allLogs = manager.getLogs(service.status.logKey);
+        sendJson(res, 200, {
+          envId,
+          service,
+          url: service.status.detectedUrl || service.url,
+          logs: tail > 0 ? allLogs.slice(-tail) : undefined,
+        });
+        return true;
+      }
 
       // GET /console-api/state
       if (method === 'GET' && path === '/state') {
@@ -296,19 +400,46 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         }
       }
 
-      // POST /console-api/services/:envId/:serviceId/(start|stop|restart)
-      const svcMatch = /^\/services\/([^/]+)\/([^/]+)\/(start|stop|restart)$/.exec(path);
+      // POST /console-api/services/:envId/:serviceId/(ensure|start|stop|restart)
+      const svcMatch = /^\/services\/([^/]+)\/([^/]+)\/(ensure|start|stop|restart)$/.exec(path);
       if (method === 'POST' && svcMatch) {
-        const envId = decodeURIComponent(svcMatch[1]);
+        const envId = manager.resolveEnvId(
+          decodeURIComponent(svcMatch[1]),
+          url.searchParams.get('path') ?? undefined,
+        );
         const serviceId = decodeURIComponent(svcMatch[2]);
         const action = svcMatch[3];
+        const body = await readBody(req);
+        const wait =
+          url.searchParams.get('wait') === 'true' ||
+          url.searchParams.get('wait') === '1' ||
+          body.wait === true;
+        const timeoutMs = Number(url.searchParams.get('timeout') ?? body.timeout) || 25_000;
+
+        if (action === 'ensure') {
+          const result = await manager.ensureService(envId, serviceId, timeoutMs);
+          sendJson(res, 200, { ...result, state: snapshotWithNet() });
+          return true;
+        }
+
         const status =
           action === 'start'
             ? await manager.startService(envId, serviceId)
             : action === 'stop'
               ? await manager.stopService(envId, serviceId)
               : await manager.restartService(envId, serviceId);
-        sendJson(res, 200, { status, state: snapshotWithNet() });
+
+        if (wait && (action === 'start' || action === 'restart')) {
+          const waited = await manager.waitForServiceReady(envId, serviceId, timeoutMs);
+          sendJson(res, 200, { ...waited, state: snapshotWithNet() });
+          return true;
+        }
+
+        sendJson(res, 200, {
+          status,
+          url: status.detectedUrl,
+          state: snapshotWithNet(),
+        });
         return true;
       }
 
@@ -335,7 +466,9 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
       if (logMatch) {
         const key = decodeURIComponent(logMatch[1]);
         if (method === 'GET') {
-          sendJson(res, 200, { key, entries: manager.getLogs(key) });
+          const all = manager.getLogs(key);
+          const tail = Number(url.searchParams.get('tail') ?? 0);
+          sendJson(res, 200, { key, entries: tail > 0 ? all.slice(-tail) : all });
           return true;
         }
         if (method === 'DELETE') {

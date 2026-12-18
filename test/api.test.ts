@@ -90,9 +90,132 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
     assert.equal(delRes.status, 200);
     const delBody = (await delRes.json()) as { state: ConsoleStateSnapshot };
     assert.equal(delBody.state.environments.length, 1);
+
+    // GET /console-api index & /health & /services?path=...
+    const idxRes = await fetch(`${base}`);
+    assert.equal(idxRes.status, 200);
+    const idxBody = (await idxRes.json()) as { ok: boolean; endpoints: string[] };
+    assert.equal(idxBody.ok, true);
+    assert.ok(idxBody.endpoints.some((e) => e.includes('/ensure')));
+
+    const healthRes = await fetch(`${base}/health`);
+    assert.equal(healthRes.status, 200);
+    const healthBody = (await healthRes.json()) as { ok: boolean; primaryEnvId: string; environments: { id: string }[] };
+    assert.equal(healthBody.ok, true);
+    assert.equal(healthBody.primaryEnvId, 'primary');
+    assert.equal(healthBody.environments.length, 1);
+
+    const svcListRes = await fetch(`${base}/services?path=${encodeURIComponent(primaryDir)}`);
+    assert.equal(svcListRes.status, 200);
+    const svcListBody = (await svcListRes.json()) as { envId: string; services: unknown[] };
+    assert.equal(svcListBody.envId, 'primary');
+
+    // GET /logs/:key?tail=1
+    const tailRes = await fetch(`${base}/logs/${encodeURIComponent(runBody.runState.logKey)}?tail=1`);
+    assert.equal(tailRes.status, 200);
+    const tailBody = (await tailRes.json()) as { entries: unknown[] };
+    assert.equal(tailBody.entries.length, 1);
   } finally {
     server.close();
+    server.closeAllConnections?.();
     await manager.dispose();
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // Windows sandbox may briefly hold temp dir handles after process termination.
+    }
+  }
+});
+
+test('agent API ensure, wait-for-ready, single service status, and stop work end-to-end', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'console-ensure-'));
+  const appDir = join(root, 'app');
+  mkdirSync(appDir, { recursive: true });
+
+  // Pick a free ephemeral port for our tiny dummy HTTP server.
+  const probeSrv = http.createServer();
+  await new Promise<void>((resolve) => probeSrv.listen(0, '127.0.0.1', () => resolve()));
+  const dummyPort = (probeSrv.address() as AddressInfo).port;
+  await new Promise<void>((resolve) => probeSrv.close(() => resolve()));
+
+  writeFileSync(
+    join(appDir, 'tiny-server.mjs'),
+    `import http from 'node:http';
+const s = http.createServer((_req, res) => { res.writeHead(200, {'Content-Type':'text/plain'}); res.end('ok'); });
+s.listen(${dummyPort}, '127.0.0.1', () => console.log('Listening http://127.0.0.1:${dummyPort}'));
+process.stdin.resume();
+process.stdin.on('end', () => { s.close(); process.exit(0); });
+setTimeout(() => { s.close(); process.exit(0); }, 8000).unref();
+`,
+  );
+  writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'tiny-app', scripts: {} }));
+  writeFileSync(
+    join(appDir, 'dev-console.json'),
+    JSON.stringify({
+      services: [
+        {
+          id: 'web',
+          kind: 'dev',
+          name: 'Tiny Web',
+          description: 'Tiny test server',
+          command: `"${process.execPath}" tiny-server.mjs`,
+          url: `http://127.0.0.1:${dummyPort}`,
+          port: dummyPort,
+        },
+      ],
+    }),
+  );
+
+  const store = new EnvironmentStore(appDir, join(root, 'environments.json'));
+  const manager = new ConsoleManager(store, { startHealthPolling: false });
+  const handler = createConsoleApiHandler(manager);
+  const server = http.createServer((req, res) => {
+    void handler(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}/console-api`;
+
+  try {
+    // 1. Ensure starts the server and waits until healthy
+    const ensure1 = await fetch(`${base}/services/primary/web/ensure?timeout=10000`, {
+      method: 'POST',
+    });
+    assert.equal(ensure1.status, 200);
+    const body1 = (await ensure1.json()) as { ready: boolean; started: boolean; url: string };
+    assert.equal(body1.ready, true);
+    assert.equal(body1.started, true);
+    assert.ok(body1.url.includes(String(dummyPort)));
+
+    // 2. Second ensure is idempotent (started: false)
+    const ensure2 = await fetch(`${base}/services/auto/web/ensure?path=${encodeURIComponent(appDir)}`, {
+      method: 'POST',
+    });
+    assert.equal(ensure2.status, 200);
+    const body2 = (await ensure2.json()) as { ready: boolean; started: boolean };
+    assert.equal(body2.ready, true);
+    assert.equal(body2.started, false);
+
+    // 3. Single service endpoint returns status + tailed logs
+    const single = await fetch(`${base}/services/primary/web?tail=5`);
+    assert.equal(single.status, 200);
+    const singleBody = (await single.json()) as { service: { status: { state: string } }; logs: unknown[] };
+    assert.equal(singleBody.service.status.state, 'running');
+    assert.ok(singleBody.logs.length > 0);
+
+    // 4. Stop shuts it down
+    const stopRes = await fetch(`${base}/services/primary/web/stop`, { method: 'POST' });
+    assert.equal(stopRes.status, 200);
+    const stopBody = (await stopRes.json()) as { status: { state: string } };
+    assert.equal(stopBody.status.state, 'stopped');
+  } finally {
+    server.close();
+    server.closeAllConnections?.();
+    await manager.dispose();
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // Windows sandbox may briefly hold temp dir handles after process termination.
+    }
   }
 });

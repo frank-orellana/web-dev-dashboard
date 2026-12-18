@@ -30,7 +30,7 @@ import type {
 } from './types.ts';
 
 const MAX_LOG_LINES = 500;
-const HEALTH_INTERVAL_MS = 4000;
+const HEALTH_INTERVAL_MS = 15_000;
 const HEALTH_TIMEOUT_MS = 1200;
 
 // Matches ANSI escape sequences so browser logs stay readable.
@@ -50,12 +50,23 @@ export function extractLocalUrl(line: string): string | undefined {
 export function killProcessTree(pid: number): Promise<void> {
   return new Promise((resolve) => {
     if (process.platform === 'win32') {
+      const fallback = () => {
+        try {
+          process.kill(pid);
+        } catch {
+          // already exited
+        }
+        resolve();
+      };
       const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
         windowsHide: true,
         stdio: 'ignore',
       });
-      killer.on('error', () => resolve());
-      killer.on('close', () => resolve());
+      killer.on('error', fallback);
+      killer.on('close', (code) => {
+        if (code !== 0) fallback();
+        else resolve();
+      });
       return;
     }
     try {
@@ -195,11 +206,24 @@ export class ConsoleManager {
     this.store = store;
     if (options?.startHealthPolling !== false) {
       this.healthTimer = setInterval(() => {
-        void this.refreshHealth();
+        if (this.shouldPollInBackground()) {
+          void this.refreshHealth();
+        }
       }, HEALTH_INTERVAL_MS);
       this.healthTimer.unref();
       void this.refreshHealth();
     }
+  }
+
+  /**
+   * Avoid hammering local servers when no browser tab is watching and nothing is starting up.
+   */
+  private shouldPollInBackground(): boolean {
+    if (this.listeners.size > 0) return true;
+    for (const rt of this.services.values()) {
+      if (rt.child) return true;
+    }
+    return false;
   }
 
   serviceKey(envId: string, serviceId: string): string {
@@ -345,18 +369,38 @@ export class ConsoleManager {
     const external = this.externalMatches.get(key);
     if (runtime?.child && runtime.pid) {
       runtime.stopping = true;
+      runtime.crashed = false;
       this.appendLog(key, 'system', `Stopping PID ${runtime.pid}...`);
+      const childRef = runtime.child;
+      const closed = new Promise<void>((resolve) => {
+        if (childRef.exitCode !== null || childRef.signalCode !== null) return resolve();
+        childRef.once('close', () => resolve());
+        setTimeout(resolve, 1500).unref();
+      });
+      childRef.stdin?.end();
       await killProcessTree(runtime.pid);
+      await closed;
       runtime.child = undefined;
       runtime.pid = undefined;
-      runtime.stopping = false;
       runtime.crashed = false;
     } else if (external?.pid && external.pid !== process.pid) {
       this.appendLog(key, 'system', `Stopping external PID ${external.pid} (port ${external.port})...`);
       await killProcessTree(external.pid);
       this.externalMatches.delete(key);
     }
-    await this.refreshHealth();
+
+    // Wait briefly for the OS to release the listening port (and kill any surviving child PID if needed).
+    const probeTarget = def.healthUrl || def.url;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await this.refreshHealth();
+      const status = this.computeServiceStatus(envId, def);
+      if (status.state === 'stopped' || !probeTarget) break;
+      const survivorPid = this.externalMatches.get(key)?.pid;
+      if (attempt === 2 && survivorPid && survivorPid !== process.pid) {
+        await killProcessTree(survivorPid);
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
     this.emitState();
     return this.computeServiceStatus(envId, def);
   }
@@ -364,6 +408,65 @@ export class ConsoleManager {
   async restartService(envId: string, serviceId: string): Promise<ServiceStatus> {
     await this.stopService(envId, serviceId);
     return this.startService(envId, serviceId);
+  }
+
+  resolveEnvId(envIdOrAuto: string | undefined, pathHint?: string): string {
+    if (pathHint?.trim()) {
+      const norm = pathHint.trim().toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '');
+      const match = this.store
+        .list()
+        .find((e) => e.path.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '') === norm);
+      if (match) return match.id;
+    }
+    if (!envIdOrAuto || envIdOrAuto === 'auto') return 'primary';
+    return envIdOrAuto;
+  }
+
+  getServiceSnapshot(envId: string, serviceId: string): ServiceSnapshot {
+    const { def } = this.findService(envId, serviceId);
+    return {
+      ...def,
+      status: this.computeServiceStatus(envId, def),
+    };
+  }
+
+  async waitForServiceReady(
+    envId: string,
+    serviceId: string,
+    timeoutMs = 25_000,
+  ): Promise<{ ready: boolean; status: ServiceStatus; url?: string }> {
+    const clamped = Math.max(1000, Math.min(timeoutMs, 120_000));
+    const deadline = Date.now() + clamped;
+    while (Date.now() < deadline) {
+      await this.refreshHealth();
+      const snap = this.getServiceSnapshot(envId, serviceId);
+      const url = snap.status.detectedUrl || snap.url;
+      if (snap.status.state === 'running' || snap.status.state === 'external') {
+        return { ready: true, status: snap.status, url };
+      }
+      if (snap.status.state === 'crashed') {
+        return { ready: false, status: snap.status, url };
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    const snap = this.getServiceSnapshot(envId, serviceId);
+    return { ready: false, status: snap.status, url: snap.status.detectedUrl || snap.url };
+  }
+
+  async ensureService(
+    envId: string,
+    serviceId: string,
+    timeoutMs = 25_000,
+  ): Promise<{ ready: boolean; started: boolean; status: ServiceStatus; url?: string }> {
+    await this.refreshHealth();
+    const current = this.getServiceSnapshot(envId, serviceId);
+    const currentUrl = current.status.detectedUrl || current.url;
+    if (current.status.state === 'running' || current.status.state === 'external') {
+      return { ready: true, started: false, status: current.status, url: currentUrl };
+    }
+    await this.startService(envId, serviceId);
+    const waited = await this.waitForServiceReady(envId, serviceId, timeoutMs);
+    return { ...waited, started: true };
   }
 
   async runScript(envId: string, scriptName: string, extraArgs?: string): Promise<ScriptRunState> {
@@ -462,6 +565,16 @@ export class ConsoleManager {
       const listeningByPort = new Map<number, ListeningEntry>(
         listening.map((entry) => [entry.port, entry]),
       );
+      // Deduplicate HTTP probes per URL within a single refresh cycle (e.g. shared :8787 API across envs).
+      const probeCache = new Map<string, Promise<HealthProbe>>();
+      const cachedProbe = (targetUrl: string): Promise<HealthProbe> => {
+        let p = probeCache.get(targetUrl);
+        if (!p) {
+          p = probeHttp(targetUrl);
+          probeCache.set(targetUrl, p);
+        }
+        return p;
+      };
       const tasks: Promise<void>[] = [];
       let changed = false;
 
@@ -499,7 +612,7 @@ export class ConsoleManager {
             const targetUrl = runtime.detectedUrl || def.healthUrl || def.url;
             if (!targetUrl) continue;
             tasks.push(
-              probeHttp(targetUrl).then((probe) => updateHealth(key, probe, undefined)),
+              cachedProbe(targetUrl).then((probe) => updateHealth(key, probe, undefined)),
             );
             continue;
           }
@@ -510,7 +623,7 @@ export class ConsoleManager {
               const defaultUrl = def.healthUrl || def.url;
               if (defaultUrl) {
                 const defaultEntry = def.port ? listeningByPort.get(def.port) : undefined;
-                const probe = await probeHttp(defaultUrl);
+                const probe = await cachedProbe(defaultUrl);
                 if (probe.ok && titleMatches(probe.title, def.titleHint)) {
                   const url = def.url || defaultUrl;
                   const originInfo = classifyExternalOrigin(
@@ -551,7 +664,7 @@ export class ConsoleManager {
                   def.id === 'api'
                     ? `http://127.0.0.1:${entry.port}/v1/health`
                     : `http://127.0.0.1:${entry.port}`;
-                const probe = await probeHttp(candidateHealthUrl);
+                const probe = await cachedProbe(candidateHealthUrl);
                 if (!probe.ok) continue;
 
                 const cmdMatched = matchesCommandLine(entry.commandLine, def.cmdHints);
