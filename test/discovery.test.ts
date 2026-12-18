@@ -31,18 +31,18 @@ test('parseToolsDoc extracts script descriptions from markdown tables', () => {
 
   const docs = parseToolsDoc(md);
   assert.equal(docs.get('dev'), 'Play it while developing');
-  assert.equal(docs.get('check'), 'Know if everything still holds');
-  assert.equal(docs.get('models'), 'Rebuild the aircraft or tree models');
-  assert.equal(docs.get('trees'), 'Rebuild the aircraft or tree models');
+  assert.equal(docs.get('check'), 'Know if everything still holds — `pnpm check` (under a minute)');
+  assert.equal(docs.get('models'), 'Rebuild the aircraft or tree models — `pnpm models`, `pnpm trees` (need Blender)');
+  assert.equal(docs.get('trees'), 'Rebuild the aircraft or tree models — `pnpm models`, `pnpm trees` (need Blender)');
 });
 
 test('classifyScript marks ship/bootstrap/dev as non-runnable and check as runnable with args', () => {
-  const docs = new Map([['check', 'Type-check and test everything']]);
+  const docs = new Map([['check', 'Know if everything holds — `pnpm check` (--full adds build)']]);
   const check = classifyScript('check', 'node scripts/check.mjs', docs);
   assert.equal(check.runnable, true);
   assert.equal(check.supportsArgs, true);
   assert.equal(check.category, 'quality');
-  assert.equal(check.description, 'Type-check and test everything');
+  assert.equal(check.description, 'Know if everything holds — `pnpm check` (--full adds build)');
 
   const ship = classifyScript('ship', 'node scripts/ship.mjs', docs);
   assert.equal(ship.runnable, false);

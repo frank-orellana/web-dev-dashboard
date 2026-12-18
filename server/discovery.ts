@@ -43,7 +43,7 @@ export function runPrefix(pm: 'pnpm' | 'npm' | 'yarn', script: string): string {
 
 /**
  * Extracts script descriptions from a markdown table in docs/TOOLS.md.
- * Matches rows like: | Play it while developing | `pnpm dev` |
+ * Combines the purpose column with any extra notes from the run column.
  */
 export function parseToolsDoc(markdown: string): Map<string, string> {
   const docs = new Map<string, string>();
@@ -57,12 +57,24 @@ export function parseToolsDoc(markdown: string): Map<string, string> {
 
     // Find every `pnpm <script>` mention in the run column.
     const matches = [...runCol.matchAll(/`pnpm\s+([a-z0-9:_-]+)(?:\s+[^`]*)?`/gi)];
+    if (!matches.length) continue;
+
+    // Clean any markdown links in the run column and extract extra notes beyond the bare command.
+    const cleanedRun = runCol
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+
     for (const m of matches) {
       const scriptName = m[1];
       if (!scriptName || scriptName === '--filter' || scriptName === 'run' || scriptName === 'exec') continue;
-      if (!docs.has(scriptName)) {
-        // Append any extra prose from the run column if it clarifies behavior.
-        docs.set(scriptName, purpose);
+      const isSingleSimpleCmd = cleanedRun === m[0];
+      const entry = isSingleSimpleCmd ? purpose : `${purpose} — ${cleanedRun}`;
+      const existing = docs.get(scriptName);
+      if (!existing) {
+        docs.set(scriptName, entry);
+      } else if (!existing.includes(purpose)) {
+        docs.set(scriptName, `${existing} | ${entry}`);
       }
     }
   }
@@ -70,31 +82,49 @@ export function parseToolsDoc(markdown: string): Map<string, string> {
 }
 
 const FALLBACK_SCRIPT_DOCS: Record<string, string> = {
-  bootstrap: 'Install dependencies, Playwright Chromium, and initial workspace setup.',
-  dev: 'Start the local development server(s) with hot reload.',
+  bootstrap:
+    'One-time setup for a new computer: installs workspace dependencies, Playwright Chromium, and initial configuration.',
+  console:
+    'Start the local developer console web app (manages dev, preview, tools, health checks, scripts, and other local repos).',
+  dev:
+    'Start the web app (Vite with hot reload) and local Cloudflare Worker API together. Code edits reload automatically.',
   start: 'Start the application.',
-  preview: 'Build the preview bundle and serve it locally against the local API.',
-  'preview:smoke': 'Run the Playwright smoke test against the running preview server.',
-  build: 'Type-check and build all workspace packages.',
-  test: 'Run all unit tests across workspace packages.',
-  check: 'Run type-checks and unit tests for every project (--full adds build and smoke test).',
-  ship: 'Pull with rebase, run full checks, and push commits to the remote.',
-  bench: 'Run headless performance benchmarks and capture comparison screenshots.',
-  shot: 'Capture a screenshot from a preset view or camera position.',
-  prof: 'Profile a scene for CPU, memory, textures, and mesh counts.',
-  stats: 'Inspect local or remote telemetry statistics (--remote for production).',
-  'db:pull': 'Copy the production D1 database into the local dev database.',
-  'controllers:export': 'Export the local controller database for shipping.',
-  'controllers:sdl-names': 'Import controller names from SDL GameControllerDB.',
-  models: 'Rebuild aircraft 3D models via Blender asset pipeline.',
-  trees: 'Rebuild tree models and billboards via Blender asset pipeline.',
-  desktop: 'Launch the unpackaged Electron desktop prototype.',
-  'desktop:build': 'Build the web preview bundle into the Electron desktop app.',
-  'desktop:windows': 'Build the offline Windows desktop package.',
-  'desktop:smoke': 'Run the automated Electron desktop smoke test.',
-  android: 'Build the Android bundle, check brand assets, and sync Capacitor.',
-  'android:smoke': 'Run the Android prototype smoke test.',
-  console: 'Start the local developer console web app.',
+  preview:
+    'Automatically rebuilds the production-optimized preview bundle into apps/web/.perf/preview on every start (no hot reload) and serves it with the local API Worker. Restart after code changes to rebuild.',
+  'preview:smoke':
+    'Run the Playwright smoke test against a running preview server and local API (append the port if not 4173). Requires Playwright Chromium.',
+  build:
+    'Type-check every workspace package and build the production web bundle into apps/web/dist (also runs brand checks).',
+  test: 'Run all unit tests across every workspace package.',
+  check:
+    'Run type-checks and unit tests for every project (under a minute). Pass --full to also run the production web build and smoke test.',
+  ship:
+    'Pull with rebase, run pnpm check, and push committed changes to the remote. Requires a clean working tree.',
+  bench:
+    'Run headless Playwright performance benchmarks and capture screenshots into apps/web/.perf. Useful flags: --against main~3, --menu, --serve, --results.',
+  shot:
+    'Capture a clean screenshot without menus into apps/web/.perf. Example args: cockpit, --at 950,700 --away 60 --up 35, --aircraft, --preset, --season, --map.',
+  prof:
+    'Profile one scene for CPU hotspots, GC, textures, and mesh counts (e.g. args: flight). Outputs to apps/web/.perf.',
+  stats:
+    'Inspect telemetry statistics (frame rates, aircraft loading, errors, controllers) from the local API, or pass --remote for production.',
+  'db:pull': 'Copy the production D1 database into your local dev database.',
+  'controllers:export': 'Export the local controller database into the repository for shipping (see docs/CONTROLLER_DB.md).',
+  'controllers:sdl-names': 'Import controller names from SDL GameControllerDB into the controller dataset.',
+  models: 'Rebuild aircraft 3D models via the asset pipeline. Requires Blender installed.',
+  trees: 'Rebuild tree 3D models and billboards via the asset pipeline. Requires Blender installed.',
+  desktop:
+    'Launch the unpackaged Electron desktop prototype from apps/desktop/dist. Does not rebuild automatically — run desktop:build first after web changes.',
+  'desktop:build':
+    'Build the web app in preview mode into apps/desktop/dist for the Electron desktop prototype. Run this before pnpm desktop after web changes.',
+  'desktop:windows':
+    'Build the offline web bundle, verify brand assets, and assemble a standalone Windows test folder under apps/desktop/.perf/windows-*/.',
+  'desktop:smoke':
+    'Run the automated Electron desktop smoke test with a temporary profile (checks API, sandbox, flight, and audio). Needs the local API running.',
+  android:
+    'Rebuild apps/web/dist in Android offline mode, run brand checks, sync Capacitor, and assemble a debug APK. Requires JDK 21 and Android SDK.',
+  'android:smoke':
+    'Run the Playwright WebView smoke test against an attached Android device (pass the adb device SERIAL as an argument).',
 };
 
 const ARGS_SUPPORTED = new Set([
@@ -104,6 +134,7 @@ const ARGS_SUPPORTED = new Set([
   'prof',
   'stats',
   'preview:smoke',
+  'android:smoke',
   'test',
   'build',
 ]);
@@ -113,7 +144,12 @@ export function classifyScript(
   command: string,
   docMap: Map<string, string>,
 ): ScriptInfo {
-  const description = docMap.get(name) ?? FALLBACK_SCRIPT_DOCS[name] ?? `Runs \`${command}\`.`;
+  const fromDocs = docMap.get(name);
+  const fallback = FALLBACK_SCRIPT_DOCS[name];
+  const description =
+    fallback && fromDocs && !fromDocs.includes('—')
+      ? fallback
+      : (fromDocs ?? fallback ?? `Runs \`${command}\`.`);
 
   let category: ScriptCategory = 'other';
   if (/^(dev|preview|start|console|desktop|android)/.test(name)) category = 'app';
@@ -228,7 +264,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         id: 'dev',
         kind: 'dev',
         name: 'Development Environment',
-        description: 'Web app (Vite hot reload) + local API Worker',
+        description: 'Web app (Vite hot reload) + local API Worker. Code edits reload automatically.',
         command: runPrefix(pm, 'dev'),
         cwd: dir,
         url: 'http://localhost:5173',
@@ -243,7 +279,8 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         id: 'preview',
         kind: 'preview',
         name: 'Preview Build',
-        description: 'Bundled production-mode preview + local API Worker',
+        description:
+          'Rebuilds the production-optimized preview bundle (apps/web/.perf/preview) on every start, with no hot reload, and serves it with the local API Worker. Restart to pick up new changes.',
         command: runPrefix(pm, 'preview'),
         cwd: dir,
         url: 'http://localhost:4173',
@@ -257,7 +294,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
       id: 'api',
       kind: 'api',
       name: 'Local API Worker',
-      description: 'Cloudflare Worker API (shared by dev, preview, and tools)',
+      description: 'Local Cloudflare Worker API (:8787) shared by dev, preview, desktop prototype, and tool apps.',
       command: 'pnpm --filter @f-light/server dev',
       cwd: dir,
       url: 'http://127.0.0.1:8787/v1/health',
