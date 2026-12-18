@@ -35,6 +35,10 @@ export interface ServiceDef {
   url?: string;
   healthUrl?: string;
   port?: number;
+  /** Optional HTML <title> substring to verify/locate this app on alternate ports. */
+  titleHint?: string;
+  /** Optional command-line substrings to match external processes on alternate ports. */
+  cmdHints?: string[];
 }
 
 export interface HealthProbe {
@@ -43,6 +47,7 @@ export interface HealthProbe {
   latencyMs?: number;
   checkedAt: number;
   error?: string;
+  title?: string;
 }
 
 export interface ServiceStatus {

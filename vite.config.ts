@@ -7,7 +7,7 @@ import { ConsoleManager } from './server/processManager.ts';
 import { EnvironmentStore } from './server/store.ts';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
-const consolePort = Number(process.env.CONSOLE_PORT) || 5182;
+const consolePort = Number(process.env.CONSOLE_PORT) || 5190;
 
 const consoleApiPlugin = (): Plugin => ({
   name: 'console-api',
@@ -22,6 +22,11 @@ const consoleApiPlugin = (): Plugin => ({
       onRestart: async () => {
         await manager.dispose();
         await server.restart();
+      },
+      onStop: async () => {
+        await manager.dispose();
+        await server.close();
+        process.exit(0);
       },
     });
 

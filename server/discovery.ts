@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
   CustomServiceDef,
   EnvironmentRecord,
@@ -221,6 +222,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
     existsSync(join(dir, 'apps', 'server', 'package.json'));
 
   if (isFlightRepo) {
+    const webTitle = readHtmlTitle(join(dir, 'apps', 'web'));
     if (scripts.dev) {
       services.push({
         id: 'dev',
@@ -232,6 +234,8 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         url: 'http://localhost:5173',
         healthUrl: 'http://127.0.0.1:5173',
         port: 5173,
+        titleHint: webTitle,
+        cmdHints: ['apps/web', 'vite'],
       });
     }
     if (scripts.preview) {
@@ -245,6 +249,8 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         url: 'http://localhost:4173',
         healthUrl: 'http://127.0.0.1:4173',
         port: 4173,
+        titleHint: webTitle,
+        cmdHints: ['vite', 'preview'],
       });
     }
     services.push({
@@ -257,6 +263,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
       url: 'http://127.0.0.1:8787/v1/health',
       healthUrl: 'http://127.0.0.1:8787/v1/health',
       port: 8787,
+      cmdHints: ['wrangler'],
     });
 
     // Auto-discover apps/tools/* (excluding console itself)
@@ -269,6 +276,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         if (!toolPkg?.scripts?.dev) continue;
         const port = detectToolPort(toolPath);
         const url = port ? `http://localhost:${port}` : undefined;
+        const titleHint = readHtmlTitle(toolPath);
         services.push({
           id: `tool:${entry.name}`,
           kind: 'tool',
@@ -279,11 +287,14 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
           url,
           healthUrl: port ? `http://127.0.0.1:${port}` : undefined,
           port,
+          titleHint,
+          cmdHints: [`apps/tools/${entry.name}`],
         });
       }
     }
   } else {
     // Generic Node / web project registered from elsewhere on the computer
+    const appTitle = readHtmlTitle(dir);
     if (scripts.dev) {
       const port = detectToolPort(dir) ?? 5173;
       services.push({
@@ -296,6 +307,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         url: `http://localhost:${port}`,
         healthUrl: `http://127.0.0.1:${port}`,
         port,
+        titleHint: appTitle,
       });
     } else if (scripts.start) {
       services.push({
@@ -308,6 +320,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         url: 'http://localhost:3000',
         healthUrl: 'http://127.0.0.1:3000',
         port: 3000,
+        titleHint: appTitle,
       });
     }
     if (scripts.preview) {
@@ -321,6 +334,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         url: 'http://localhost:4173',
         healthUrl: 'http://127.0.0.1:4173',
         port: 4173,
+        titleHint: appTitle,
       });
     }
   }

@@ -10,6 +10,12 @@ import {
   discoverServices,
   parseToolsDoc,
 } from '../server/discovery.ts';
+import {
+  extractHtmlTitle,
+  matchesCommandLine,
+  parsePosixLsof,
+  parseWindowsNetstat,
+} from '../server/externalDiscovery.ts';
 import { extractLocalUrl, stripAnsi } from '../server/processManager.ts';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -101,4 +107,41 @@ test('stripAnsi and extractLocalUrl parse Vite output cleanly', () => {
   const raw = '\x1b[32m  ➜  Local:   \x1b[36mhttp://localhost:5174/\x1b[39m';
   const clean = stripAnsi(raw);
   assert.equal(extractLocalUrl(clean), 'http://localhost:5174/');
+});
+
+test('externalDiscovery parses netstat, lsof, HTML titles, and command-line hints', () => {
+  const netstat = [
+    'Active Connections',
+    '  Proto  Local Address          Foreign Address        State           PID',
+    '  TCP    0.0.0.0:5182           0.0.0.0:0              LISTENING       4242',
+    '  TCP    127.0.0.1:8787         0.0.0.0:0              LISTENING       9001',
+    '  TCP    127.0.0.1:5182         127.0.0.1:55555        ESTABLISHED     4242',
+  ].join('\r\n');
+  const winEntries = parseWindowsNetstat(netstat);
+  assert.equal(winEntries.length, 2);
+  assert.deepEqual(winEntries[0], { port: 5182, pid: 4242 });
+  assert.deepEqual(winEntries[1], { port: 8787, pid: 9001 });
+
+  const lsof = ['p4242', 'n*:5182', 'p9001', 'n127.0.0.1:8787'].join('\n');
+  const posixEntries = parsePosixLsof(lsof);
+  assert.equal(posixEntries.length, 2);
+  assert.deepEqual(posixEntries[0], { port: 5182, pid: 4242 });
+
+  assert.equal(
+    extractHtmlTitle('<!doctype html><html><head><title>f-light controller manager</title></head></html>'),
+    'f-light controller manager',
+  );
+
+  assert.equal(
+    matchesCommandLine('node C:\\dev\\f-light\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js', [
+      'apps/tools/controller',
+    ]),
+    true,
+  );
+  assert.equal(
+    matchesCommandLine('node C:\\dev\\f-light\\apps\\tools\\geodata\\src\\server.ts', [
+      'apps/tools/controller',
+    ]),
+    false,
+  );
 });

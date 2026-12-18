@@ -72,6 +72,10 @@ export const consoleApi = {
     return request('/console/restart', { method: 'POST' });
   },
 
+  stopConsole(): Promise<{ stopping: boolean }> {
+    return request('/console/stop', { method: 'POST' });
+  },
+
   getState(): Promise<ConsoleStateSnapshot> {
     return request<ConsoleStateSnapshot>('/state');
   },

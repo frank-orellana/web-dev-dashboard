@@ -67,10 +67,14 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
   const manager = new ConsoleManager(envStore, { startHealthPolling: false });
 
   let restarted = false;
+  let stopped = false;
   const handler = createConsoleApiHandler(manager, {
     devices: deviceStore,
     onRestart: () => {
       restarted = true;
+    },
+    onStop: () => {
+      stopped = true;
     },
     // Allow tests to simulate a phone on the LAN via x-test-remote header.
     getRemoteAddress: (req) =>
@@ -140,11 +144,14 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
     });
     assert.equal(afterRevoke.status, 401);
 
-    // 6. Restart console endpoint triggers onRestart
+    // 6. Restart and stop console endpoints trigger callbacks
     const restartRes = await fetch(`${base}/console/restart`, { method: 'POST' });
     assert.equal(restartRes.status, 200);
+    const stopRes = await fetch(`${base}/console/stop`, { method: 'POST' });
+    assert.equal(stopRes.status, 200);
     await new Promise((r) => setTimeout(r, 220));
     assert.equal(restarted, true);
+    assert.equal(stopped, true);
   } finally {
     server.close();
     await manager.dispose();

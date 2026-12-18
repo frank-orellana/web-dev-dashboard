@@ -15,7 +15,7 @@ const selfScript = fileURLToPath(import.meta.url);
 const distDir = join(consoleDir, 'dist');
 const defaultRepoRoot = resolve(process.env.CONSOLE_ROOT || fileURLToPath(new URL('../../../..', import.meta.url)));
 const HOST = process.env.CONSOLE_HOST || '0.0.0.0';
-const PORT = Number(process.env.CONSOLE_PORT || process.env.PORT) || 5182;
+const PORT = Number(process.env.CONSOLE_PORT || process.env.PORT) || 5190;
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -51,6 +51,7 @@ const handleApi = createConsoleApiHandler(manager, {
   devices,
   port: PORT,
   onRestart: restartSelf,
+  onStop: () => shutdown(),
 });
 
 server = http.createServer(async (req, res) => {

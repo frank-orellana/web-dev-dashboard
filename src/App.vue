@@ -26,6 +26,7 @@ const authChecked = ref(false);
 const authenticated = ref(true);
 const pairTokenFromUrl = ref<string | undefined>(undefined);
 const restartingConsole = ref(false);
+const stoppingConsole = ref(false);
 const errorBanner = ref('');
 const okBanner = ref('');
 const busyKeys = ref(new Set<string>());
@@ -264,6 +265,22 @@ async function restartConsole() {
   setNotice('bad', t.errors.loadFailed);
 }
 
+async function stopConsole() {
+  if (!window.confirm(t.header.confirmStop)) return;
+  stoppingConsole.value = true;
+  connected.value = false;
+  unsubscribe?.();
+  unsubscribe = undefined;
+  try {
+    await consoleApi.stopConsole();
+    setNotice('ok', t.header.stoppedConsole);
+  } catch (err) {
+    stoppingConsole.value = false;
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+    startStream();
+  }
+}
+
 function toggleLang() {
   const next = i18n.realCurrentLang === 'es' ? 'en' : 'es';
   i18n.selectLang(next);
@@ -395,10 +412,19 @@ onUnmounted(() => {
           <button
             class="sm"
             type="button"
-            :disabled="restartingConsole"
+            :disabled="restartingConsole || stoppingConsole"
             @click="restartConsole"
           >
             {{ restartingConsole ? t.header.restartingConsole : t.header.restartConsole }}
+          </button>
+
+          <button
+            class="sm danger"
+            type="button"
+            :disabled="restartingConsole || stoppingConsole"
+            @click="stopConsole"
+          >
+            {{ stoppingConsole ? t.header.stoppingConsole : t.header.stopConsole }}
           </button>
 
           <span class="pill" :class="{ running: connected }">

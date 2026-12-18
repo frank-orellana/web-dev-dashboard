@@ -14,6 +14,7 @@ export interface ConsoleApiOptions {
   devices?: DeviceStore;
   port?: number;
   onRestart?: () => Promise<void> | void;
+  onStop?: () => Promise<void> | void;
   /** For testing: override client address detection. */
   getRemoteAddress?: (req: IncomingMessage) => string | undefined;
 }
@@ -50,7 +51,7 @@ function resolvePort(req: IncomingMessage, configuredPort?: number): number {
     const m = /:(\d+)$/.exec(hostHeader);
     if (m) return Number(m[1]);
   }
-  return Number(process.env.CONSOLE_PORT || process.env.PORT) || 5182;
+  return Number(process.env.CONSOLE_PORT || process.env.PORT) || 5190;
 }
 
 /**
@@ -194,6 +195,21 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         setTimeout(() => {
           void Promise.resolve(options.onRestart?.()).catch(() => {
             // ignore restart errors after response has flushed
+          });
+        }, 150).unref();
+        return true;
+      }
+
+      // POST /console-api/console/stop
+      if (method === 'POST' && path === '/console/stop') {
+        if (!options.onStop) {
+          sendJson(res, 501, { error: 'Stop is not supported in this server mode' });
+          return true;
+        }
+        sendJson(res, 200, { stopping: true });
+        setTimeout(() => {
+          void Promise.resolve(options.onStop?.()).catch(() => {
+            // ignore stop errors after response has flushed
           });
         }, 150).unref();
         return true;

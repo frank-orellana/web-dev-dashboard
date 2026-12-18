@@ -38,6 +38,12 @@ const isUp = computed(
   () => props.service.status.state === 'running' || props.service.status.state === 'external',
 );
 const isManaged = computed(() => props.service.status.managed);
+const canControl = computed(
+  () => isManaged.value || props.service.status.state === 'external',
+);
+const canStop = computed(
+  () => isManaged.value || (props.service.status.state === 'external' && Boolean(props.service.status.pid)),
+);
 const statusLabel = computed(() => t.status[props.service.status.state]);
 </script>
 
@@ -115,7 +121,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
       </button>
 
       <button
-        v-if="!isManaged && service.status.state !== 'external'"
+        v-if="!canControl"
         class="ok sm"
         type="button"
         :disabled="busy || opening"
@@ -125,7 +131,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
       </button>
 
       <button
-        v-if="isManaged"
+        v-if="canControl"
         class="sm"
         type="button"
         :disabled="busy"
@@ -135,7 +141,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
       </button>
 
       <button
-        v-if="isManaged"
+        v-if="canStop"
         class="danger sm"
         type="button"
         :disabled="busy"

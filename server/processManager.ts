@@ -9,6 +9,12 @@ import {
   readGitInfo,
   runPrefix,
 } from './discovery.ts';
+import {
+  extractHtmlTitle,
+  listListeningPorts,
+  matchesCommandLine,
+  type ListeningEntry,
+} from './externalDiscovery.ts';
 import type { EnvironmentStore } from './store.ts';
 import type {
   ConsoleStateSnapshot,
@@ -88,11 +94,28 @@ export function probeHttp(urlString: string, timeoutMs = HEALTH_TIMEOUT_MS): Pro
         url,
         {
           timeout: timeoutMs,
-          headers: { Accept: '*/*' },
+          headers: { Accept: 'text/html,*/*' },
         },
         (res) => {
-          res.resume();
           const statusCode = res.statusCode ?? 0;
+          const contentType = String(res.headers['content-type'] ?? '');
+          if (contentType.includes('text/html')) {
+            let head = '';
+            res.on('data', (chunk: Buffer) => {
+              if (head.length < 4096) head += chunk.toString('utf8');
+            });
+            res.on('end', () => {
+              finish({
+                ok: statusCode >= 200 && statusCode < 500,
+                statusCode,
+                latencyMs: Date.now() - started,
+                checkedAt: Date.now(),
+                title: extractHtmlTitle(head),
+              });
+            });
+            return;
+          }
+          res.resume();
           finish({
             ok: statusCode >= 200 && statusCode < 500,
             statusCode,
@@ -147,9 +170,16 @@ export type ConsoleEvent =
   | { type: 'state'; state: ConsoleStateSnapshot }
   | { type: 'log'; key: string; entry: LogEntry };
 
+interface ExternalMatch {
+  url: string;
+  port: number;
+  pid?: number;
+}
+
 export class ConsoleManager {
   readonly store: EnvironmentStore;
   private services = new Map<string, ManagedServiceRuntime>();
+  private externalMatches = new Map<string, ExternalMatch>();
   private scripts = new Map<string, ManagedScriptRuntime>();
   private health = new Map<string, HealthProbe>();
   private logs = new Map<string, LogEntry[]>();
@@ -308,6 +338,7 @@ export class ConsoleManager {
     const { def } = this.findService(envId, serviceId);
     const key = this.serviceKey(envId, serviceId);
     const runtime = this.services.get(key);
+    const external = this.externalMatches.get(key);
     if (runtime?.child && runtime.pid) {
       runtime.stopping = true;
       this.appendLog(key, 'system', `Stopping PID ${runtime.pid}...`);
@@ -316,6 +347,10 @@ export class ConsoleManager {
       runtime.pid = undefined;
       runtime.stopping = false;
       runtime.crashed = false;
+    } else if (external?.pid && external.pid !== process.pid) {
+      this.appendLog(key, 'system', `Stopping external PID ${external.pid} (port ${external.port})...`);
+      await killProcessTree(external.pid);
+      this.externalMatches.delete(key);
     }
     await this.refreshHealth();
     this.emitState();
@@ -419,24 +454,108 @@ export class ConsoleManager {
     this.probing = true;
     try {
       const envs = this.store.list();
+      const listening = await listListeningPorts([process.pid]);
+      const listeningByPort = new Map<number, ListeningEntry>(
+        listening.map((entry) => [entry.port, entry]),
+      );
       const tasks: Promise<void>[] = [];
       let changed = false;
+
+      const updateHealth = (key: string, probe: HealthProbe, ext?: ExternalMatch) => {
+        const prev = this.health.get(key);
+        const prevExt = this.externalMatches.get(key);
+        if (
+          !prev ||
+          prev.ok !== probe.ok ||
+          prev.statusCode !== probe.statusCode ||
+          prevExt?.url !== ext?.url ||
+          prevExt?.pid !== ext?.pid
+        ) {
+          changed = true;
+        }
+        this.health.set(key, probe);
+        if (ext) this.externalMatches.set(key, ext);
+        else this.externalMatches.delete(key);
+      };
+
+      const titleMatches = (probeTitle: string | undefined, hint: string | undefined): boolean => {
+        if (!hint || !probeTitle) return true;
+        return probeTitle.toLowerCase().includes(hint.toLowerCase());
+      };
 
       for (const env of envs) {
         if (!existsSync(env.path)) continue;
         for (const def of discoverServices(env)) {
           const key = this.serviceKey(env.id, def.id);
           const runtime = this.services.get(key);
-          const targetUrl = runtime?.detectedUrl || def.healthUrl || def.url;
-          if (!targetUrl) continue;
+
+          // Managed service: probe its detected or default URL directly.
+          if (runtime?.child) {
+            const targetUrl = runtime.detectedUrl || def.healthUrl || def.url;
+            if (!targetUrl) continue;
+            tasks.push(
+              probeHttp(targetUrl).then((probe) => updateHealth(key, probe, undefined)),
+            );
+            continue;
+          }
+
+          // Unmanaged service: check default port first, then scan listening ports for alternate port.
           tasks.push(
-            probeHttp(targetUrl).then((probe) => {
-              const prev = this.health.get(key);
-              if (!prev || prev.ok !== probe.ok || prev.statusCode !== probe.statusCode) {
-                changed = true;
+            (async () => {
+              const defaultUrl = def.healthUrl || def.url;
+              if (defaultUrl) {
+                const defaultEntry = def.port ? listeningByPort.get(def.port) : undefined;
+                const probe = await probeHttp(defaultUrl);
+                if (probe.ok && titleMatches(probe.title, def.titleHint)) {
+                  const url = def.url || defaultUrl;
+                  updateHealth(
+                    key,
+                    probe,
+                    def.port ? { url, port: def.port, pid: defaultEntry?.pid } : undefined,
+                  );
+                  return;
+                }
               }
-              this.health.set(key, probe);
-            }),
+
+              // Look for this service running on an alternate listening port (e.g., Vite port bump).
+              const candidates = listening.filter((entry) => {
+                if (def.port && entry.port === def.port) return false;
+                if (matchesCommandLine(entry.commandLine, def.cmdHints)) return true;
+                if (def.port && def.titleHint && entry.port >= def.port - 5 && entry.port <= def.port + 20) {
+                  return true;
+                }
+                return false;
+              });
+
+              for (const entry of candidates) {
+                const candidateHealthUrl =
+                  def.id === 'api'
+                    ? `http://127.0.0.1:${entry.port}/v1/health`
+                    : `http://127.0.0.1:${entry.port}`;
+                const probe = await probeHttp(candidateHealthUrl);
+                if (!probe.ok) continue;
+
+                const cmdMatched = matchesCommandLine(entry.commandLine, def.cmdHints);
+                const hasTitleMatch =
+                  Boolean(def.titleHint && probe.title) &&
+                  probe.title!.toLowerCase().includes(def.titleHint!.toLowerCase());
+
+                if (hasTitleMatch || (cmdMatched && titleMatches(probe.title, def.titleHint))) {
+                  const displayUrl =
+                    def.id === 'api'
+                      ? `http://127.0.0.1:${entry.port}/v1/health`
+                      : `http://localhost:${entry.port}`;
+                  updateHealth(key, probe, { url: displayUrl, port: entry.port, pid: entry.pid });
+                  return;
+                }
+              }
+
+              updateHealth(
+                key,
+                { ok: false, checkedAt: Date.now(), error: 'ECONNREFUSED' },
+                undefined,
+              );
+            })(),
           );
         }
       }
@@ -450,6 +569,7 @@ export class ConsoleManager {
   private computeServiceStatus(envId: string, def: ServiceDef): ServiceStatus {
     const key = this.serviceKey(envId, def.id);
     const runtime = this.services.get(key);
+    const external = this.externalMatches.get(key);
     const probe = this.health.get(key);
     const managed = Boolean(runtime?.child);
 
@@ -473,10 +593,10 @@ export class ConsoleManager {
     return {
       state,
       managed,
-      pid: runtime?.pid,
+      pid: runtime?.pid ?? external?.pid,
       startedAt: runtime?.startedAt,
       lastExitCode: runtime?.lastExitCode,
-      detectedUrl: runtime?.detectedUrl,
+      detectedUrl: runtime?.detectedUrl ?? external?.url,
       health: probe,
       logKey: key,
     };
