@@ -162,3 +162,54 @@ export function matchesCommandLine(commandLine: string | undefined, hints: strin
   const norm = commandLine.toLowerCase().replace(/\\/g, '/');
   return hints.every((h) => norm.includes(h.toLowerCase()));
 }
+
+export interface ExternalOrigin {
+  origin: 'thisEnv' | 'otherEnv' | 'unknown';
+  otherEnvName?: string;
+  otherPath?: string;
+}
+
+function normalizePathForMatch(p: string): string {
+  return p.toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+/**
+ * Determines whether a listening process's command line belongs to the active
+ * environment's folder, another registered environment, or another folder on disk.
+ */
+export function classifyExternalOrigin(
+  commandLine: string | undefined,
+  envPath: string,
+  allEnvs: { name: string; path: string }[],
+): ExternalOrigin {
+  if (!commandLine) return { origin: 'unknown' };
+  const normCmd = commandLine.toLowerCase().replace(/\\/g, '/');
+  const normEnv = normalizePathForMatch(envPath);
+  if (normEnv && normCmd.includes(normEnv)) {
+    return { origin: 'thisEnv' };
+  }
+
+  for (const other of allEnvs) {
+    const normOther = normalizePathForMatch(other.path);
+    if (!normOther || normOther === normEnv) continue;
+    if (normCmd.includes(normOther)) {
+      return { origin: 'otherEnv', otherEnvName: other.name, otherPath: other.path };
+    }
+  }
+
+  // Try to extract a workspace path from a Windows/POSIX path inside the command line
+  // (e.g. "C:/dev/other-copy/apps/tools/controller/..." or ".../node_modules/...").
+  const workspaceMatch =
+    /([a-z]:\/[^\s"']+?)(?:\/apps\/|\/packages\/|\/node_modules\/)/i.exec(normCmd) ??
+    /(\/(?:home|users|var|opt|srv|workspaces)\/[^\s"']+?)(?:\/apps\/|\/packages\/|\/node_modules\/)/i.exec(
+      normCmd,
+    );
+  if (workspaceMatch) {
+    const found = normalizePathForMatch(workspaceMatch[1]);
+    if (found && found !== normEnv && !found.includes('/appdata/') && !found.includes('/program files')) {
+      return { origin: 'otherEnv', otherPath: workspaceMatch[1] };
+    }
+  }
+
+  return { origin: 'unknown' };
+}

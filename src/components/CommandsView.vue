@@ -97,9 +97,13 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
         <div class="grow stack" style="gap: 5px">
           <div class="row">
             <strong class="mono">{{ script.name }}</strong>
-            <span class="pill">{{ t.commands.categories[script.category] }}</span>
+            <span class="pill" :title="t.tips.cmdCategory">{{ t.commands.categories[script.category] }}</span>
 
-            <span v-if="!script.runnable" class="pill">
+            <span
+              v-if="!script.runnable"
+              class="pill"
+              :title="script.reason ? t.commands.reasons[script.reason] : t.tips.cmdCliOnly"
+            >
               {{ t.commands.cliOnly }}
             </span>
 
@@ -146,6 +150,7 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
             v-if="script.runnable && script.runState?.status !== 'running'"
             class="primary sm"
             type="button"
+            :title="t.tips.cmdRun"
             @click="emit('run', script.name, argsByScript[script.name] ?? '')"
           >
             {{ t.commands.run }}
@@ -155,6 +160,7 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
             v-if="script.runState?.status === 'running'"
             class="danger sm"
             type="button"
+            :title="t.tips.cmdStop"
             @click="emit('stop', script.name)"
           >
             {{ t.commands.stop }}
@@ -164,6 +170,7 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
             v-if="script.runState && script.runState.status !== 'idle'"
             class="ghost sm"
             type="button"
+            :title="t.tips.cmdOutput"
             @click="emit('logs', script.runState.logKey, script.name)"
           >
             {{ t.commands.output }}

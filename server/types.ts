@@ -4,6 +4,7 @@ export type ServiceLifecycleState =
   | 'running'
   | 'starting'
   | 'external'
+  | 'otherEnv'
   | 'unhealthy'
   | 'crashed'
   | 'stopped';
@@ -57,6 +58,8 @@ export interface ServiceStatus {
   startedAt?: number;
   lastExitCode?: number | null;
   detectedUrl?: string;
+  externalEnvName?: string;
+  externalPath?: string;
   health?: HealthProbe;
   logKey: string;
 }

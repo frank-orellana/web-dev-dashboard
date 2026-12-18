@@ -68,13 +68,13 @@ async function copyAll() {
         {{ t.logs.autoScroll }}
       </label>
       <div class="row" style="margin-left: auto">
-        <button class="sm" type="button" @click="copyAll">
+        <button class="sm" type="button" :title="t.tips.logCopy" @click="copyAll">
           {{ copied ? t.logs.copied : t.logs.copy }}
         </button>
-        <button class="sm" type="button" @click="emit('clear')">
+        <button class="sm" type="button" :title="t.tips.logClear" @click="emit('clear')">
           {{ t.logs.clear }}
         </button>
-        <button class="sm ghost" type="button" @click="emit('close')">
+        <button class="sm ghost" type="button" :title="t.tips.logClose" @click="emit('close')">
           {{ t.logs.close }}
         </button>
       </div>

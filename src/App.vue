@@ -61,9 +61,13 @@ const healthSummary = computed(() => {
   let starting = 0;
   let issues = 0;
   for (const s of all) {
-    if (s.status.state === 'running' || s.status.state === 'external') healthy++;
-    else if (s.status.state === 'starting') starting++;
-    else if (s.status.state === 'unhealthy' || s.status.state === 'crashed') issues++;
+    if (s.status.state === 'running' || s.status.state === 'external' || s.status.state === 'otherEnv') {
+      healthy++;
+    } else if (s.status.state === 'starting') {
+      starting++;
+    } else if (s.status.state === 'unhealthy' || s.status.state === 'crashed') {
+      issues++;
+    }
   }
   return { healthy, starting, issues };
 });
@@ -360,23 +364,39 @@ onUnmounted(() => {
         </div>
 
         <nav class="tabs">
-          <button type="button" :class="{ on: tab === 'apps' }" @click="tab = 'apps'">
+          <button
+            type="button"
+            :class="{ on: tab === 'apps' }"
+            :title="t.tips.tabApps"
+            @click="tab = 'apps'"
+          >
             {{ t.tabs.apps }}
             <span class="count">{{ activeEnv?.services.length ?? 0 }}</span>
           </button>
-          <button type="button" :class="{ on: tab === 'commands' }" @click="tab = 'commands'">
+          <button
+            type="button"
+            :class="{ on: tab === 'commands' }"
+            :title="t.tips.tabCommands"
+            @click="tab = 'commands'"
+          >
             {{ t.tabs.commands }}
             <span class="count">{{ activeEnv?.scripts.length ?? 0 }}</span>
           </button>
           <button
             type="button"
             :class="{ on: tab === 'environments' }"
+            :title="t.tips.tabEnvironments"
             @click="tab = 'environments'"
           >
             {{ t.tabs.environments }}
             <span class="count">{{ state?.environments.length ?? 0 }}</span>
           </button>
-          <button type="button" :class="{ on: tab === 'devices' }" @click="tab = 'devices'">
+          <button
+            type="button"
+            :class="{ on: tab === 'devices' }"
+            :title="t.tips.tabDevices"
+            @click="tab = 'devices'"
+          >
             {{ t.tabs.devices }}
           </button>
         </nav>
@@ -386,32 +406,34 @@ onUnmounted(() => {
             v-if="state && state.environments.length > 1"
             v-model="activeEnvId"
             :aria-label="t.header.environment"
+            :title="t.tips.envSwitcher"
           >
             <option v-for="env in state.environments" :key="env.id" :value="env.id">
               {{ env.name }}
             </option>
           </select>
 
-          <span v-if="healthSummary.healthy > 0" class="pill running">
+          <span v-if="healthSummary.healthy > 0" class="pill running" :title="t.tips.healthyPill">
             <span class="dot running" />
             {{ t.header.healthyCount(healthSummary.healthy) }}
           </span>
-          <span v-if="healthSummary.starting > 0" class="pill starting">
+          <span v-if="healthSummary.starting > 0" class="pill starting" :title="t.tips.startingPill">
             <span class="dot starting" />
             {{ t.header.startingCount(healthSummary.starting) }}
           </span>
-          <span v-if="healthSummary.issues > 0" class="pill unhealthy">
+          <span v-if="healthSummary.issues > 0" class="pill unhealthy" :title="t.tips.issuePill">
             <span class="dot unhealthy" />
             {{ t.header.issueCount(healthSummary.issues) }}
           </span>
 
-          <button class="sm" type="button" @click="refreshHealth">
+          <button class="sm" type="button" :title="t.tips.refreshHealth" @click="refreshHealth">
             {{ t.header.refreshHealth }}
           </button>
 
           <button
             class="sm"
             type="button"
+            :title="t.tips.restartConsole"
             :disabled="restartingConsole || stoppingConsole"
             @click="restartConsole"
           >
@@ -421,18 +443,28 @@ onUnmounted(() => {
           <button
             class="sm danger"
             type="button"
+            :title="t.tips.stopConsole"
             :disabled="restartingConsole || stoppingConsole"
             @click="stopConsole"
           >
             {{ stoppingConsole ? t.header.stoppingConsole : t.header.stopConsole }}
           </button>
 
-          <span class="pill" :class="{ running: connected }">
+          <span
+            class="pill"
+            :class="{ running: connected }"
+            :title="connected ? t.tips.sseConnected : t.tips.sseReconnecting"
+          >
             <span class="dot" :class="{ running: connected }" />
             {{ connected ? t.header.connected : t.header.reconnecting }}
           </span>
 
-          <button class="sm ghost mono" type="button" @click="toggleLang">
+          <button
+            class="sm ghost mono"
+            type="button"
+            :title="t.tips.langToggle"
+            @click="toggleLang"
+          >
             {{ i18n.realCurrentLang === 'es' ? 'ES' : 'EN' }}
           </button>
         </div>
@@ -448,8 +480,8 @@ onUnmounted(() => {
           <div>
             <div class="row">
               <h1>{{ t.apps.title }}</h1>
-              <span class="pill accent">{{ activeEnv.name }}</span>
-              <span v-if="activeEnv.git" class="pill mono">
+              <span class="pill accent" :title="t.tips.activeEnvBadge">{{ activeEnv.name }}</span>
+              <span v-if="activeEnv.git" class="pill mono" :title="t.tips.gitBranch">
                 {{ activeEnv.git.branch }}
               </span>
             </div>

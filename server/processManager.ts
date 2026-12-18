@@ -10,6 +10,7 @@ import {
   runPrefix,
 } from './discovery.ts';
 import {
+  classifyExternalOrigin,
   extractHtmlTitle,
   listListeningPorts,
   matchesCommandLine,
@@ -174,6 +175,9 @@ interface ExternalMatch {
   url: string;
   port: number;
   pid?: number;
+  origin?: 'thisEnv' | 'otherEnv' | 'unknown';
+  otherEnvName?: string;
+  otherPath?: string;
 }
 
 export class ConsoleManager {
@@ -469,7 +473,8 @@ export class ConsoleManager {
           prev.ok !== probe.ok ||
           prev.statusCode !== probe.statusCode ||
           prevExt?.url !== ext?.url ||
-          prevExt?.pid !== ext?.pid
+          prevExt?.pid !== ext?.pid ||
+          prevExt?.origin !== ext?.origin
         ) {
           changed = true;
         }
@@ -508,10 +513,24 @@ export class ConsoleManager {
                 const probe = await probeHttp(defaultUrl);
                 if (probe.ok && titleMatches(probe.title, def.titleHint)) {
                   const url = def.url || defaultUrl;
+                  const originInfo = classifyExternalOrigin(
+                    defaultEntry?.commandLine,
+                    env.path,
+                    envs,
+                  );
                   updateHealth(
                     key,
                     probe,
-                    def.port ? { url, port: def.port, pid: defaultEntry?.pid } : undefined,
+                    def.port
+                      ? {
+                          url,
+                          port: def.port,
+                          pid: defaultEntry?.pid,
+                          origin: originInfo.origin,
+                          otherEnvName: originInfo.otherEnvName,
+                          otherPath: originInfo.otherPath,
+                        }
+                      : undefined,
                   );
                   return;
                 }
@@ -545,7 +564,15 @@ export class ConsoleManager {
                     def.id === 'api'
                       ? `http://127.0.0.1:${entry.port}/v1/health`
                       : `http://localhost:${entry.port}`;
-                  updateHealth(key, probe, { url: displayUrl, port: entry.port, pid: entry.pid });
+                  const originInfo = classifyExternalOrigin(entry.commandLine, env.path, envs);
+                  updateHealth(key, probe, {
+                    url: displayUrl,
+                    port: entry.port,
+                    pid: entry.pid,
+                    origin: originInfo.origin,
+                    otherEnvName: originInfo.otherEnvName,
+                    otherPath: originInfo.otherPath,
+                  });
                   return;
                 }
               }
@@ -585,7 +612,7 @@ export class ConsoleManager {
         state = 'unhealthy';
       }
     } else if (probe?.ok) {
-      state = 'external';
+      state = external?.origin === 'otherEnv' ? 'otherEnv' : 'external';
     } else if (runtime?.crashed) {
       state = 'crashed';
     }
@@ -597,6 +624,8 @@ export class ConsoleManager {
       startedAt: runtime?.startedAt,
       lastExitCode: runtime?.lastExitCode,
       detectedUrl: runtime?.detectedUrl ?? external?.url,
+      externalEnvName: external?.otherEnvName,
+      externalPath: external?.otherPath,
       health: probe,
       logKey: key,
     };

@@ -27,6 +27,8 @@ html, body {
   --bad-soft: #f06a6a1f;
   --ext: #a07cf0;
   --ext-soft: #a07cf026;
+  --other: #f08c3a;
+  --other-soft: #f08c3a24;
   --r: 10px;
   --r-sm: 7px;
   min-height: 100vh;
@@ -215,8 +217,10 @@ html, body {
   color: var(--muted);
   white-space: nowrap;
 }
+.dcon .pill[title] { cursor: help; }
 .dcon .pill.running { background: var(--ok-soft); border-color: #3fb97a55; color: var(--ok); }
 .dcon .pill.external { background: var(--ext-soft); border-color: #a07cf055; color: var(--ext); }
+.dcon .pill.otherEnv { background: var(--other-soft); border-color: #f08c3a66; color: var(--other); }
 .dcon .pill.starting { background: var(--warn-soft); border-color: #e0a43a55; color: var(--warn); }
 .dcon .pill.unhealthy, .dcon .pill.crashed, .dcon .pill.failed {
   background: var(--bad-soft);
@@ -235,6 +239,7 @@ html, body {
 }
 .dcon .dot.running { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 .dcon .dot.external { background: var(--ext); box-shadow: 0 0 6px var(--ext); }
+.dcon .dot.otherEnv { background: var(--other); box-shadow: 0 0 6px var(--other); }
 .dcon .dot.starting { background: var(--warn); animation: pulse 1.2s infinite; }
 .dcon .dot.unhealthy, .dcon .dot.crashed { background: var(--bad); }
 

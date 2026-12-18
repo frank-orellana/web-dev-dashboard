@@ -147,11 +147,15 @@ onMounted(() => {
           <div class="spread">
             <div class="row">
               <h3>{{ dev.name }}</h3>
-              <span v-if="network?.currentDeviceId === dev.id" class="pill accent">
+              <span
+                v-if="network?.currentDeviceId === dev.id"
+                class="pill accent"
+                :title="t.tips.devThisDevice"
+              >
                 {{ t.devices.thisDevice }}
               </span>
             </div>
-            <button class="danger sm" type="button" @click="revoke(dev)">
+            <button class="danger sm" type="button" :title="t.tips.devRevoke" @click="revoke(dev)">
               {{ t.devices.revoke }}
             </button>
           </div>

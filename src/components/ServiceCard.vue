@@ -35,16 +35,24 @@ const effectiveUrl = computed(() => {
   return raw;
 });
 const isUp = computed(
-  () => props.service.status.state === 'running' || props.service.status.state === 'external',
+  () =>
+    props.service.status.state === 'running' ||
+    props.service.status.state === 'external' ||
+    props.service.status.state === 'otherEnv',
 );
 const isManaged = computed(() => props.service.status.managed);
-const canControl = computed(
-  () => isManaged.value || props.service.status.state === 'external',
+const isExternalLike = computed(
+  () => props.service.status.state === 'external' || props.service.status.state === 'otherEnv',
 );
+const canControl = computed(() => isManaged.value || isExternalLike.value);
 const canStop = computed(
-  () => isManaged.value || (props.service.status.state === 'external' && Boolean(props.service.status.pid)),
+  () => isManaged.value || (isExternalLike.value && Boolean(props.service.status.pid)),
 );
 const statusLabel = computed(() => t.status[props.service.status.state]);
+const statusTip = computed(() => t.statusTips[props.service.status.state]);
+const otherEnvTarget = computed(
+  () => props.service.status.externalEnvName || props.service.status.externalPath || '',
+);
 </script>
 
 <template>
@@ -53,7 +61,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
       <div class="grow">
         <div class="row">
           <h3>{{ service.name }}</h3>
-          <span class="pill" :class="service.status.state">
+          <span class="pill" :class="service.status.state" :title="statusTip">
             <span class="dot" :class="service.status.state" />
             {{ statusLabel }}
           </span>
@@ -99,6 +107,9 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
       <p v-if="service.status.state === 'external'" class="small faint">
         {{ t.apps.externalNote }}
       </p>
+      <p v-else-if="service.status.state === 'otherEnv'" class="small" style="color: var(--other)">
+        {{ t.apps.otherEnvNote(otherEnvTarget || '?') }}
+      </p>
     </div>
 
     <div class="row" style="margin-top: auto; padding-top: 4px">
@@ -106,6 +117,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
         v-if="effectiveUrl && isUp"
         class="primary sm"
         type="button"
+        :title="t.tips.openApp"
         @click="emit('open', effectiveUrl)"
       >
         {{ t.apps.open }}
@@ -114,6 +126,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
         v-else-if="effectiveUrl && !isManaged"
         class="primary sm"
         type="button"
+        :title="t.tips.startAndOpen"
         :disabled="busy || opening"
         @click="emit('startAndOpen')"
       >
@@ -124,6 +137,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
         v-if="!canControl"
         class="ok sm"
         type="button"
+        :title="t.tips.startService"
         :disabled="busy || opening"
         @click="emit('start')"
       >
@@ -134,6 +148,7 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
         v-if="canControl"
         class="sm"
         type="button"
+        :title="t.tips.restartService"
         :disabled="busy"
         @click="emit('restart')"
       >
@@ -144,13 +159,20 @@ const statusLabel = computed(() => t.status[props.service.status.state]);
         v-if="canStop"
         class="danger sm"
         type="button"
+        :title="t.tips.stopService"
         :disabled="busy"
         @click="emit('stop')"
       >
         {{ t.apps.stop }}
       </button>
 
-      <button class="ghost sm" type="button" style="margin-left: auto" @click="emit('logs')">
+      <button
+        class="ghost sm"
+        type="button"
+        style="margin-left: auto"
+        :title="t.tips.logsService"
+        @click="emit('logs')"
+      >
         {{ t.apps.logs }}
       </button>
     </div>

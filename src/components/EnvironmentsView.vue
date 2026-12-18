@@ -21,7 +21,9 @@ const customUrl = ref('');
 const submitting = ref(false);
 
 function runningCount(env: EnvironmentSnapshot): number {
-  return env.services.filter((s) => s.status.state === 'running' || s.status.state === 'external').length;
+  return env.services.filter(
+    (s) => s.status.state === 'running' || s.status.state === 'external',
+  ).length;
 }
 
 function submit() {
@@ -77,10 +79,18 @@ function confirmRemove(env: EnvironmentSnapshot) {
         <div class="spread">
           <div class="row">
             <h3>{{ env.name }}</h3>
-            <span v-if="env.builtIn" class="pill accent">{{ t.environments.primaryBadge }}</span>
-            <span v-if="!env.exists" class="pill unhealthy">{{ t.environments.missingBadge }}</span>
+            <span v-if="env.builtIn" class="pill accent" :title="t.tips.envPrimary">
+              {{ t.environments.primaryBadge }}
+            </span>
+            <span v-if="!env.exists" class="pill unhealthy" :title="t.tips.envMissing">
+              {{ t.environments.missingBadge }}
+            </span>
           </div>
-          <span v-if="env.git" class="pill mono">
+          <span
+            v-if="env.git"
+            class="pill mono"
+            :title="env.git.dirty ? t.tips.gitDirty : t.tips.gitBranch"
+          >
             {{ env.git.branch }}
             <span v-if="env.git.dirty" style="color: var(--warn)">· {{ t.environments.dirtyBadge }}</span>
           </span>
@@ -89,11 +99,17 @@ function confirmRemove(env: EnvironmentSnapshot) {
         <code class="cmd-code small">{{ env.path }}</code>
 
         <div class="row small muted">
-          <span class="pill" :class="{ running: runningCount(env) > 0 }">
+          <span
+            class="pill"
+            :class="{ running: runningCount(env) > 0 }"
+            :title="t.tips.envServicesSummary"
+          >
             {{ t.environments.servicesSummary(runningCount(env), env.services.length) }}
           </span>
-          <span class="pill">{{ t.environments.scriptsCount(env.scripts.length) }}</span>
-          <span class="pill mono">{{ env.packageManager }}</span>
+          <span class="pill" :title="t.tips.envScriptsCount">
+            {{ t.environments.scriptsCount(env.scripts.length) }}
+          </span>
+          <span class="pill mono" :title="t.tips.envPackageManager">{{ env.packageManager }}</span>
         </div>
 
         <div class="row" style="margin-top: auto; padding-top: 4px">
@@ -101,6 +117,7 @@ function confirmRemove(env: EnvironmentSnapshot) {
             class="sm"
             :class="env.id === activeEnvId ? 'ok' : 'primary'"
             type="button"
+            :title="t.tips.envSwitch"
             @click="emit('select', env.id)"
           >
             {{ env.id === activeEnvId ? t.environments.active : t.environments.switchTo }}
@@ -111,6 +128,7 @@ function confirmRemove(env: EnvironmentSnapshot) {
             class="danger sm"
             type="button"
             style="margin-left: auto"
+            :title="t.tips.envRemove"
             @click="confirmRemove(env)"
           >
             {{ t.environments.remove }}

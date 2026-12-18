@@ -11,6 +11,7 @@ import {
   parseToolsDoc,
 } from '../server/discovery.ts';
 import {
+  classifyExternalOrigin,
   extractHtmlTitle,
   matchesCommandLine,
   parsePosixLsof,
@@ -144,4 +145,45 @@ test('externalDiscovery parses netstat, lsof, HTML titles, and command-line hint
     ]),
     false,
   );
+});
+
+test('classifyExternalOrigin distinguishes this environment from other environments/folders', () => {
+  const envs = [
+    { name: 'main-repo', path: 'C:\\dev\\f-light-simulator' },
+    { name: 'worktree-b', path: 'C:\\dev\\f-light-worktree-b' },
+  ];
+
+  // Running from this environment
+  assert.deepEqual(
+    classifyExternalOrigin(
+      'node C:\\dev\\f-light-simulator\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js',
+      'C:\\dev\\f-light-simulator',
+      envs,
+    ),
+    { origin: 'thisEnv' },
+  );
+
+  // Running from another registered environment
+  assert.deepEqual(
+    classifyExternalOrigin(
+      'node C:\\dev\\f-light-worktree-b\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js',
+      'C:\\dev\\f-light-simulator',
+      envs,
+    ),
+    { origin: 'otherEnv', otherEnvName: 'worktree-b', otherPath: 'C:\\dev\\f-light-worktree-b' },
+  );
+
+  // Running from an unregistered different folder
+  const unregistered = classifyExternalOrigin(
+    'node C:\\dev\\some-other-copy\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js',
+    'C:\\dev\\f-light-simulator',
+    envs,
+  );
+  assert.equal(unregistered.origin, 'otherEnv');
+  assert.equal(unregistered.otherPath, 'c:/dev/some-other-copy');
+
+  // Missing command line -> unknown
+  assert.deepEqual(classifyExternalOrigin(undefined, 'C:\\dev\\f-light-simulator', envs), {
+    origin: 'unknown',
+  });
 });
