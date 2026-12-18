@@ -1,0 +1,69 @@
+// Detached standalone server for the developer console.
+// Serves the built UI from dist/ and the /console-api/* endpoints without Vite.
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import http from 'node:http';
+import { extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createConsoleApiHandler } from './api.ts';
+import { ConsoleManager } from './processManager.ts';
+import { EnvironmentStore } from './store.ts';
+
+const consoleDir = fileURLToPath(new URL('..', import.meta.url));
+const distDir = join(consoleDir, 'dist');
+const defaultRepoRoot = resolve(process.env.CONSOLE_ROOT || fileURLToPath(new URL('../../../..', import.meta.url)));
+const HOST = process.env.CONSOLE_HOST || '127.0.0.1';
+const PORT = Number(process.env.CONSOLE_PORT || process.env.PORT) || 5182;
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+const store = new EnvironmentStore(defaultRepoRoot);
+const manager = new ConsoleManager(store);
+const handleApi = createConsoleApiHandler(manager);
+
+const server = http.createServer(async (req, res) => {
+  if (await handleApi(req, res)) return;
+
+  if (!existsSync(distDir)) {
+    res.statusCode = 503;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.end('Console UI is not built yet. Run "pnpm --filter console build:app" first, or use "pnpm --filter console dev".\n');
+    return;
+  }
+
+  const reqPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  const safePath = resolve(distDir, reqPath.replace(/^\/+/, ''));
+  let filePath = safePath.startsWith(distDir) && existsSync(safePath) && statSync(safePath).isFile()
+    ? safePath
+    : join(distDir, 'index.html');
+
+  if (!existsSync(filePath)) {
+    res.statusCode = 404;
+    res.end('Not found');
+    return;
+  }
+
+  const ext = extname(filePath);
+  res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+  createReadStream(filePath).pipe(res);
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`f-light developer console listening at http://${HOST}:${PORT}`);
+  console.log(`Primary workspace: ${defaultRepoRoot}`);
+});
+
+const shutdown = async () => {
+  server.close();
+  await manager.dispose();
+  process.exit(0);
+};
+process.on('SIGINT', () => void shutdown());
+process.on('SIGTERM', () => void shutdown());

@@ -1,0 +1,425 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import type {
+  ConsoleStateSnapshot,
+  CustomServiceDef,
+  EnvironmentSnapshot,
+  LogEntry,
+  ServiceSnapshot,
+} from '../server/types.ts';
+import { consoleApi } from './api.ts';
+import CommandsView from './components/CommandsView.vue';
+import EnvironmentsView from './components/EnvironmentsView.vue';
+import LogDrawer from './components/LogDrawer.vue';
+import ServiceCard from './components/ServiceCard.vue';
+import { i18n, t } from './i18n/index.ts';
+
+type Tab = 'apps' | 'commands' | 'environments';
+
+const state = ref<ConsoleStateSnapshot | null>(null);
+const activeEnvId = ref('primary');
+const tab = ref<Tab>('apps');
+const connected = ref(false);
+const errorBanner = ref('');
+const okBanner = ref('');
+const busyKeys = ref(new Set<string>());
+const openingKeys = ref(new Set<string>());
+
+const openLogKey = ref<string | null>(null);
+const openLogTitle = ref('');
+const logEntries = ref<LogEntry[]>([]);
+
+let unsubscribe: (() => void) | undefined;
+
+const activeEnv = computed<EnvironmentSnapshot | undefined>(() => {
+  const envs = state.value?.environments ?? [];
+  return envs.find((e) => e.id === activeEnvId.value) ?? envs[0];
+});
+
+const primaryServices = computed(() =>
+  (activeEnv.value?.services ?? []).filter(
+    (s) => s.kind === 'dev' || s.kind === 'preview' || s.kind === 'api',
+  ),
+);
+const toolServices = computed(() =>
+  (activeEnv.value?.services ?? []).filter((s) => s.kind === 'tool'),
+);
+const customServices = computed(() =>
+  (activeEnv.value?.services ?? []).filter((s) => s.kind === 'custom'),
+);
+
+const healthSummary = computed(() => {
+  const all = (state.value?.environments ?? []).flatMap((e) => e.services);
+  let healthy = 0;
+  let starting = 0;
+  let issues = 0;
+  for (const s of all) {
+    if (s.status.state === 'running' || s.status.state === 'external') healthy++;
+    else if (s.status.state === 'starting') starting++;
+    else if (s.status.state === 'unhealthy' || s.status.state === 'crashed') issues++;
+  }
+  return { healthy, starting, issues };
+});
+
+function setNotice(kind: 'ok' | 'bad', msg: string) {
+  if (kind === 'ok') {
+    okBanner.value = msg;
+    errorBanner.value = '';
+    setTimeout(() => {
+      if (okBanner.value === msg) okBanner.value = '';
+    }, 3500);
+  } else {
+    errorBanner.value = msg;
+    okBanner.value = '';
+  }
+}
+
+async function openLogs(logKey: string, title: string) {
+  openLogKey.value = logKey;
+  openLogTitle.value = title;
+  try {
+    const res = await consoleApi.getLogs(logKey);
+    logEntries.value = res.entries;
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function clearOpenLogs() {
+  if (!openLogKey.value) return;
+  await consoleApi.clearLogs(openLogKey.value);
+  logEntries.value = [];
+}
+
+async function runServiceAction(
+  service: ServiceSnapshot,
+  action: 'start' | 'stop' | 'restart',
+) {
+  const env = activeEnv.value;
+  if (!env) return;
+  const k = service.status.logKey;
+  busyKeys.value = new Set(busyKeys.value).add(k);
+  try {
+    const res = await consoleApi.serviceAction(env.id, service.id, action);
+    state.value = res.state;
+    if (action === 'start' || action === 'restart') {
+      void openLogs(k, service.name);
+    }
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  } finally {
+    const next = new Set(busyKeys.value);
+    next.delete(k);
+    busyKeys.value = next;
+  }
+}
+
+function openUrl(url: string) {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+async function startAndOpen(service: ServiceSnapshot) {
+  const env = activeEnv.value;
+  if (!env) return;
+  const k = service.status.logKey;
+  openingKeys.value = new Set(openingKeys.value).add(k);
+  try {
+    await runServiceAction(service, 'start');
+    // Wait up to 25 seconds for the service to report healthy or external.
+    const deadline = Date.now() + 25_000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 900));
+      const snap = await consoleApi.refreshHealth();
+      state.value = snap;
+      const updated = snap.environments
+        .find((e) => e.id === env.id)
+        ?.services.find((s) => s.id === service.id);
+      if (!updated) break;
+      const url = updated.status.detectedUrl || updated.url;
+      if (
+        (updated.status.state === 'running' || updated.status.state === 'external') &&
+        url
+      ) {
+        openUrl(url);
+        break;
+      }
+      if (updated.status.state === 'crashed') break;
+    }
+  } finally {
+    const next = new Set(openingKeys.value);
+    next.delete(k);
+    openingKeys.value = next;
+  }
+}
+
+async function handleRunScript(scriptName: string, args: string) {
+  const env = activeEnv.value;
+  if (!env) return;
+  try {
+    const res = await consoleApi.runScript(env.id, scriptName, args);
+    state.value = res.state;
+    await openLogs(res.runState.logKey, scriptName);
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function handleStopScript(scriptName: string) {
+  const env = activeEnv.value;
+  if (!env) return;
+  try {
+    const res = await consoleApi.stopScript(env.id, scriptName);
+    state.value = res.state;
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function handleAddEnv(payload: {
+  name?: string;
+  path: string;
+  customServices?: CustomServiceDef[];
+}) {
+  try {
+    const res = await consoleApi.addEnvironment(payload);
+    state.value = res.state;
+    const added = res.state.environments[res.state.environments.length - 1];
+    if (added) {
+      setNotice('ok', t.environments.registeredOk(added.name));
+    }
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function handleRemoveEnv(envId: string) {
+  try {
+    const res = await consoleApi.removeEnvironment(envId);
+    state.value = res.state;
+    if (activeEnvId.value === envId) activeEnvId.value = 'primary';
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function refreshHealth() {
+  try {
+    state.value = await consoleApi.refreshHealth();
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function toggleLang() {
+  const next = i18n.realCurrentLang === 'es' ? 'en' : 'es';
+  i18n.selectLang(next);
+  document.documentElement.lang = i18n.realCurrentLang;
+}
+
+onMounted(async () => {
+  try {
+    state.value = await consoleApi.getState();
+  } catch {
+    setNotice('bad', t.errors.loadFailed);
+  }
+  unsubscribe = consoleApi.subscribe({
+    onState: (next) => {
+      state.value = next;
+    },
+    onLog: (key, entry) => {
+      if (openLogKey.value === key) {
+        logEntries.value = [...logEntries.value.slice(-499), entry];
+      }
+    },
+    onConnectionChange: (isConn) => {
+      connected.value = isConn;
+    },
+  });
+});
+
+onUnmounted(() => {
+  unsubscribe?.();
+});
+</script>
+
+<template>
+  <div class="dcon">
+    <header class="bar">
+      <div class="bar-in">
+        <div class="brand">
+          <span class="logo">&gt;_</span>
+          <span>{{ t.brand }}</span>
+        </div>
+
+        <nav class="tabs">
+          <button type="button" :class="{ on: tab === 'apps' }" @click="tab = 'apps'">
+            {{ t.tabs.apps }}
+            <span class="count">{{ activeEnv?.services.length ?? 0 }}</span>
+          </button>
+          <button type="button" :class="{ on: tab === 'commands' }" @click="tab = 'commands'">
+            {{ t.tabs.commands }}
+            <span class="count">{{ activeEnv?.scripts.length ?? 0 }}</span>
+          </button>
+          <button
+            type="button"
+            :class="{ on: tab === 'environments' }"
+            @click="tab = 'environments'"
+          >
+            {{ t.tabs.environments }}
+            <span class="count">{{ state?.environments.length ?? 0 }}</span>
+          </button>
+        </nav>
+
+        <div class="bar-right">
+          <select
+            v-if="state && state.environments.length > 1"
+            v-model="activeEnvId"
+            :aria-label="t.header.environment"
+          >
+            <option v-for="env in state.environments" :key="env.id" :value="env.id">
+              {{ env.name }}
+            </option>
+          </select>
+
+          <span v-if="healthSummary.healthy > 0" class="pill running">
+            <span class="dot running" />
+            {{ t.header.healthyCount(healthSummary.healthy) }}
+          </span>
+          <span v-if="healthSummary.starting > 0" class="pill starting">
+            <span class="dot starting" />
+            {{ t.header.startingCount(healthSummary.starting) }}
+          </span>
+          <span v-if="healthSummary.issues > 0" class="pill unhealthy">
+            <span class="dot unhealthy" />
+            {{ t.header.issueCount(healthSummary.issues) }}
+          </span>
+
+          <button class="sm" type="button" @click="refreshHealth">
+            {{ t.header.refreshHealth }}
+          </button>
+
+          <span class="pill" :class="{ running: connected }">
+            <span class="dot" :class="{ running: connected }" />
+            {{ connected ? t.header.connected : t.header.reconnecting }}
+          </span>
+
+          <button class="sm ghost mono" type="button" @click="toggleLang">
+            {{ i18n.realCurrentLang === 'es' ? 'ES' : 'EN' }}
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="page">
+      <div v-if="errorBanner" class="banner bad">{{ errorBanner }}</div>
+      <div v-if="okBanner" class="banner ok">{{ okBanner }}</div>
+
+      <template v-if="tab === 'apps' && activeEnv">
+        <div class="page-head">
+          <div>
+            <div class="row">
+              <h1>{{ t.apps.title }}</h1>
+              <span class="pill accent">{{ activeEnv.name }}</span>
+              <span v-if="activeEnv.git" class="pill mono">
+                {{ activeEnv.git.branch }}
+              </span>
+            </div>
+            <p class="lede">{{ t.apps.lede }}</p>
+          </div>
+        </div>
+
+        <div v-if="!activeEnv.exists" class="banner bad">
+          {{ t.apps.missingDir }} ({{ activeEnv.path }})
+        </div>
+
+        <div v-else-if="!activeEnv.services.length" class="card">
+          <p class="muted">{{ t.apps.empty }}</p>
+        </div>
+
+        <template v-else>
+          <section v-if="primaryServices.length" class="section-block">
+            <h4 class="section-title">{{ t.apps.sectionPrimary }}</h4>
+            <div class="grid">
+              <ServiceCard
+                v-for="svc in primaryServices"
+                :key="svc.id"
+                :service="svc"
+                :busy="busyKeys.has(svc.status.logKey)"
+                :opening="openingKeys.has(svc.status.logKey)"
+                @start="runServiceAction(svc, 'start')"
+                @stop="runServiceAction(svc, 'stop')"
+                @restart="runServiceAction(svc, 'restart')"
+                @open="openUrl"
+                @start-and-open="startAndOpen(svc)"
+                @logs="openLogs(svc.status.logKey, svc.name)"
+              />
+            </div>
+          </section>
+
+          <section v-if="toolServices.length" class="section-block">
+            <h4 class="section-title">{{ t.apps.sectionTools }}</h4>
+            <div class="grid">
+              <ServiceCard
+                v-for="svc in toolServices"
+                :key="svc.id"
+                :service="svc"
+                :busy="busyKeys.has(svc.status.logKey)"
+                :opening="openingKeys.has(svc.status.logKey)"
+                @start="runServiceAction(svc, 'start')"
+                @stop="runServiceAction(svc, 'stop')"
+                @restart="runServiceAction(svc, 'restart')"
+                @open="openUrl"
+                @start-and-open="startAndOpen(svc)"
+                @logs="openLogs(svc.status.logKey, svc.name)"
+              />
+            </div>
+          </section>
+
+          <section v-if="customServices.length" class="section-block">
+            <h4 class="section-title">{{ t.apps.sectionCustom }}</h4>
+            <div class="grid">
+              <ServiceCard
+                v-for="svc in customServices"
+                :key="svc.id"
+                :service="svc"
+                :busy="busyKeys.has(svc.status.logKey)"
+                :opening="openingKeys.has(svc.status.logKey)"
+                @start="runServiceAction(svc, 'start')"
+                @stop="runServiceAction(svc, 'stop')"
+                @restart="runServiceAction(svc, 'restart')"
+                @open="openUrl"
+                @start-and-open="startAndOpen(svc)"
+                @logs="openLogs(svc.status.logKey, svc.name)"
+              />
+            </div>
+          </section>
+        </template>
+      </template>
+
+      <CommandsView
+        v-else-if="tab === 'commands' && activeEnv"
+        :scripts="activeEnv.scripts"
+        @run="handleRunScript"
+        @stop="handleStopScript"
+        @logs="openLogs"
+      />
+
+      <EnvironmentsView
+        v-else-if="tab === 'environments' && state"
+        :environments="state.environments"
+        :active-env-id="activeEnvId"
+        @select="(id) => { activeEnvId = id; tab = 'apps'; }"
+        @add="handleAddEnv"
+        @remove="handleRemoveEnv"
+      />
+    </main>
+
+    <LogDrawer
+      v-if="openLogKey"
+      :title="openLogTitle"
+      :entries="logEntries"
+      @clear="clearOpenLogs"
+      @close="openLogKey = null"
+    />
+  </div>
+</template>

@@ -1,0 +1,126 @@
+export type ServiceKind = 'dev' | 'preview' | 'api' | 'tool' | 'custom';
+
+export type ServiceLifecycleState =
+  | 'running'
+  | 'starting'
+  | 'external'
+  | 'unhealthy'
+  | 'crashed'
+  | 'stopped';
+
+export interface CustomServiceDef {
+  id: string;
+  name: string;
+  command: string;
+  url?: string;
+  healthUrl?: string;
+  description?: string;
+}
+
+export interface EnvironmentRecord {
+  id: string;
+  name: string;
+  path: string;
+  builtIn?: boolean;
+  customServices?: CustomServiceDef[];
+}
+
+export interface ServiceDef {
+  id: string;
+  kind: ServiceKind;
+  name: string;
+  description: string;
+  command: string;
+  cwd: string;
+  url?: string;
+  healthUrl?: string;
+  port?: number;
+}
+
+export interface HealthProbe {
+  ok: boolean;
+  statusCode?: number;
+  latencyMs?: number;
+  checkedAt: number;
+  error?: string;
+}
+
+export interface ServiceStatus {
+  state: ServiceLifecycleState;
+  managed: boolean;
+  pid?: number;
+  startedAt?: number;
+  lastExitCode?: number | null;
+  detectedUrl?: string;
+  health?: HealthProbe;
+  logKey: string;
+}
+
+export interface ServiceSnapshot extends ServiceDef {
+  status: ServiceStatus;
+}
+
+export type ScriptCategory =
+  | 'app'
+  | 'quality'
+  | 'perf'
+  | 'assets'
+  | 'data'
+  | 'release'
+  | 'other';
+
+export type ScriptSkipReason =
+  | 'gitPush'
+  | 'interactiveSetup'
+  | 'longRunningServer';
+
+export interface ScriptRunState {
+  status: 'idle' | 'running' | 'passed' | 'failed' | 'stopped';
+  pid?: number;
+  startedAt?: number;
+  finishedAt?: number;
+  exitCode?: number | null;
+  args?: string;
+  logKey: string;
+}
+
+export interface ScriptInfo {
+  name: string;
+  command: string;
+  description: string;
+  category: ScriptCategory;
+  runnable: boolean;
+  reason?: ScriptSkipReason;
+  supportsArgs?: boolean;
+  runState?: ScriptRunState;
+}
+
+export interface GitInfo {
+  branch: string;
+  dirty: boolean;
+  commit?: string;
+}
+
+export interface EnvironmentSnapshot {
+  id: string;
+  name: string;
+  path: string;
+  exists: boolean;
+  builtIn: boolean;
+  packageManager: 'pnpm' | 'npm' | 'yarn';
+  git?: GitInfo;
+  services: ServiceSnapshot[];
+  scripts: ScriptInfo[];
+}
+
+export interface LogEntry {
+  ts: number;
+  stream: 'stdout' | 'stderr' | 'system';
+  line: string;
+}
+
+export interface ConsoleStateSnapshot {
+  updatedAt: number;
+  primaryEnvId: string;
+  environments: EnvironmentSnapshot[];
+}

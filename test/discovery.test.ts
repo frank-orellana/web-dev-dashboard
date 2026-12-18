@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  classifyScript,
+  discoverScripts,
+  discoverServices,
+  parseToolsDoc,
+} from '../server/discovery.ts';
+import { extractLocalUrl, stripAnsi } from '../server/processManager.ts';
+
+const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
+
+test('parseToolsDoc extracts script descriptions from markdown tables', () => {
+  const md = [
+    '| I want to | Run |',
+    '|---|---|',
+    '| Play it while developing | `pnpm dev` |',
+    '| Know if everything still holds | `pnpm check` (under a minute) |',
+    '| Rebuild the aircraft or tree models | `pnpm models`, `pnpm trees` (need Blender) |',
+  ].join('\n');
+
+  const docs = parseToolsDoc(md);
+  assert.equal(docs.get('dev'), 'Play it while developing');
+  assert.equal(docs.get('check'), 'Know if everything still holds');
+  assert.equal(docs.get('models'), 'Rebuild the aircraft or tree models');
+  assert.equal(docs.get('trees'), 'Rebuild the aircraft or tree models');
+});
+
+test('classifyScript marks ship/bootstrap/dev as non-runnable and check as runnable with args', () => {
+  const docs = new Map([['check', 'Type-check and test everything']]);
+  const check = classifyScript('check', 'node scripts/check.mjs', docs);
+  assert.equal(check.runnable, true);
+  assert.equal(check.supportsArgs, true);
+  assert.equal(check.category, 'quality');
+  assert.equal(check.description, 'Type-check and test everything');
+
+  const ship = classifyScript('ship', 'node scripts/ship.mjs', docs);
+  assert.equal(ship.runnable, false);
+  assert.equal(ship.reason, 'gitPush');
+
+  const dev = classifyScript('dev', 'pnpm --parallel dev', docs);
+  assert.equal(dev.runnable, false);
+  assert.equal(dev.reason, 'longRunningServer');
+});
+
+test('discoverServices finds dev, preview, api, and other apps/tools in f-light-simulator', () => {
+  const services = discoverServices({
+    id: 'primary',
+    name: 'f-light-simulator',
+    path: repoRoot,
+    builtIn: true,
+  });
+
+  const ids = services.map((s) => s.id);
+  assert.ok(ids.includes('dev'));
+  assert.ok(ids.includes('preview'));
+  assert.ok(ids.includes('api'));
+  assert.ok(ids.includes('tool:controller'));
+  assert.ok(ids.includes('tool:race-track-builder'));
+  assert.ok(ids.includes('tool:geodata'));
+  assert.ok(!ids.includes('tool:console'), 'console should not list itself as a child tool');
+
+  const controller = services.find((s) => s.id === 'tool:controller');
+  assert.equal(controller?.port, 5181);
+  const track = services.find((s) => s.id === 'tool:race-track-builder');
+  assert.equal(track?.port, 5180);
+  const geodata = services.find((s) => s.id === 'tool:geodata');
+  assert.equal(geodata?.port, 8790);
+});
+
+test('discoverScripts reads root package.json and documents scripts', () => {
+  const scripts = discoverScripts(repoRoot);
+  assert.ok(scripts.length > 10);
+  const check = scripts.find((s) => s.name === 'check');
+  assert.ok(check);
+  assert.ok(check.description.length > 5);
+});
+
+test('discoverServices handles generic external Node projects', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'console-ext-'));
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: 'side-project', scripts: { dev: 'vite', test: 'node --test' } }),
+    );
+    const services = discoverServices({ id: 'ext', name: 'side-project', path: dir });
+    assert.equal(services.length, 1);
+    assert.equal(services[0].id, 'dev');
+    assert.equal(services[0].command, 'npm run dev');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('stripAnsi and extractLocalUrl parse Vite output cleanly', () => {
+  const raw = '\x1b[32m  ➜  Local:   \x1b[36mhttp://localhost:5174/\x1b[39m';
+  const clean = stripAnsi(raw);
+  assert.equal(extractLocalUrl(clean), 'http://localhost:5174/');
+});

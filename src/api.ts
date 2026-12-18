@@ -1,0 +1,111 @@
+import type {
+  ConsoleStateSnapshot,
+  CustomServiceDef,
+  LogEntry,
+  ScriptRunState,
+  ServiceStatus,
+} from '../server/types.ts';
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/console-api${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+export const consoleApi = {
+  getState(): Promise<ConsoleStateSnapshot> {
+    return request<ConsoleStateSnapshot>('/state');
+  },
+
+  refreshHealth(): Promise<ConsoleStateSnapshot> {
+    return request<ConsoleStateSnapshot>('/health/refresh', { method: 'POST' });
+  },
+
+  serviceAction(
+    envId: string,
+    serviceId: string,
+    action: 'start' | 'stop' | 'restart',
+  ): Promise<{ status: ServiceStatus; state: ConsoleStateSnapshot }> {
+    return request(
+      `/services/${encodeURIComponent(envId)}/${encodeURIComponent(serviceId)}/${action}`,
+      { method: 'POST' },
+    );
+  },
+
+  runScript(
+    envId: string,
+    scriptName: string,
+    args?: string,
+  ): Promise<{ runState: ScriptRunState; state: ConsoleStateSnapshot }> {
+    return request(
+      `/scripts/${encodeURIComponent(envId)}/${encodeURIComponent(scriptName)}/run`,
+      { method: 'POST', body: JSON.stringify({ args }) },
+    );
+  },
+
+  stopScript(
+    envId: string,
+    scriptName: string,
+  ): Promise<{ runState?: ScriptRunState; state: ConsoleStateSnapshot }> {
+    return request(
+      `/scripts/${encodeURIComponent(envId)}/${encodeURIComponent(scriptName)}/stop`,
+      { method: 'POST' },
+    );
+  },
+
+  addEnvironment(input: {
+    name?: string;
+    path: string;
+    customServices?: CustomServiceDef[];
+  }): Promise<{ state: ConsoleStateSnapshot }> {
+    return request('/environments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  removeEnvironment(envId: string): Promise<{ state: ConsoleStateSnapshot }> {
+    return request(`/environments/${encodeURIComponent(envId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getLogs(key: string): Promise<{ key: string; entries: LogEntry[] }> {
+    return request(`/logs/${encodeURIComponent(key)}`);
+  },
+
+  clearLogs(key: string): Promise<{ key: string; entries: LogEntry[] }> {
+    return request(`/logs/${encodeURIComponent(key)}`, { method: 'DELETE' });
+  },
+
+  subscribe(handlers: {
+    onState: (state: ConsoleStateSnapshot) => void;
+    onLog: (key: string, entry: LogEntry) => void;
+    onConnectionChange?: (connected: boolean) => void;
+  }): () => void {
+    const es = new EventSource('/console-api/events');
+    es.onopen = () => handlers.onConnectionChange?.(true);
+    es.onerror = () => handlers.onConnectionChange?.(false);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data) as
+          | { type: 'state'; state: ConsoleStateSnapshot }
+          | { type: 'log'; key: string; entry: LogEntry };
+        if (msg.type === 'state') handlers.onState(msg.state);
+        else if (msg.type === 'log') handlers.onLog(msg.key, msg.entry);
+      } catch {
+        // ignore malformed frames
+      }
+    };
+    return () => es.close();
+  },
+};

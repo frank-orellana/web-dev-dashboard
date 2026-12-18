@@ -1,0 +1,148 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { inferEnvironmentName } from './discovery.ts';
+import type { CustomServiceDef, EnvironmentRecord } from './types.ts';
+
+interface StoredConfig {
+  version: 1;
+  environments: EnvironmentRecord[];
+}
+
+export function defaultConfigPath(): string {
+  if (process.env.F_LIGHT_CONSOLE_CONFIG) {
+    return resolve(process.env.F_LIGHT_CONSOLE_CONFIG);
+  }
+  return join(homedir(), '.f-light-console', 'environments.json');
+}
+
+function slugify(value: string): string {
+  return (
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'env'
+  );
+}
+
+export class EnvironmentStore {
+  readonly primaryRoot: string;
+  readonly configPath: string;
+
+  constructor(primaryRoot: string, configPath = defaultConfigPath()) {
+    this.primaryRoot = resolve(primaryRoot);
+    this.configPath = configPath;
+  }
+
+  primaryRecord(): EnvironmentRecord {
+    return {
+      id: 'primary',
+      name: inferEnvironmentName(this.primaryRoot),
+      path: this.primaryRoot,
+      builtIn: true,
+    };
+  }
+
+  private readStored(): EnvironmentRecord[] {
+    try {
+      if (!existsSync(this.configPath)) return [];
+      const parsed = JSON.parse(readFileSync(this.configPath, 'utf8')) as Partial<StoredConfig>;
+      if (!Array.isArray(parsed.environments)) return [];
+      return parsed.environments
+        .filter((e): e is EnvironmentRecord => Boolean(e && typeof e.id === 'string' && typeof e.path === 'string'))
+        .map((e) => ({
+          id: e.id,
+          name: typeof e.name === 'string' && e.name.trim() ? e.name.trim() : inferEnvironmentName(e.path),
+          path: resolve(e.path),
+          customServices: Array.isArray(e.customServices) ? e.customServices : undefined,
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  private writeStored(records: EnvironmentRecord[]): void {
+    mkdirSync(dirname(this.configPath), { recursive: true });
+    const payload: StoredConfig = {
+      version: 1,
+      environments: records.map(({ builtIn: _b, ...rest }) => rest),
+    };
+    writeFileSync(this.configPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  }
+
+  list(): EnvironmentRecord[] {
+    const primary = this.primaryRecord();
+    const stored = this.readStored().filter(
+      (e) => e.id !== primary.id && e.path.toLowerCase() !== primary.path.toLowerCase(),
+    );
+    return [primary, ...stored];
+  }
+
+  get(id: string): EnvironmentRecord | undefined {
+    return this.list().find((e) => e.id === id);
+  }
+
+  add(input: { name?: string; path: string; customServices?: CustomServiceDef[] }): EnvironmentRecord {
+    const absPath = resolve(input.path.trim());
+    if (!absPath) throw new Error('Path is required');
+    if (!existsSync(absPath)) throw new Error(`Directory does not exist: ${absPath}`);
+
+    const all = this.list();
+    if (all.some((e) => e.path.toLowerCase() === absPath.toLowerCase())) {
+      throw new Error(`Environment is already registered for ${absPath}`);
+    }
+
+    const name = input.name?.trim() || inferEnvironmentName(absPath);
+    const baseId = slugify(name);
+    let id = baseId;
+    let n = 2;
+    while (all.some((e) => e.id === id)) {
+      id = `${baseId}-${n++}`;
+    }
+
+    const record: EnvironmentRecord = {
+      id,
+      name,
+      path: absPath,
+      customServices: input.customServices?.length ? input.customServices : undefined,
+    };
+
+    const stored = this.readStored();
+    stored.push(record);
+    this.writeStored(stored);
+    return record;
+  }
+
+  update(
+    id: string,
+    patch: { name?: string; path?: string; customServices?: CustomServiceDef[] },
+  ): EnvironmentRecord {
+    if (id === 'primary') throw new Error('Cannot modify the primary workspace path');
+    const stored = this.readStored();
+    const idx = stored.findIndex((e) => e.id === id);
+    if (idx < 0) throw new Error(`Environment not found: ${id}`);
+
+    const current = stored[idx];
+    const nextPath = patch.path !== undefined ? resolve(patch.path.trim()) : current.path;
+    if (!existsSync(nextPath)) throw new Error(`Directory does not exist: ${nextPath}`);
+
+    const updated: EnvironmentRecord = {
+      ...current,
+      name: patch.name !== undefined && patch.name.trim() ? patch.name.trim() : current.name,
+      path: nextPath,
+      customServices: patch.customServices !== undefined ? patch.customServices : current.customServices,
+    };
+    stored[idx] = updated;
+    this.writeStored(stored);
+    return updated;
+  }
+
+  remove(id: string): void {
+    if (id === 'primary') throw new Error('Cannot remove the primary workspace');
+    const stored = this.readStored();
+    const next = stored.filter((e) => e.id !== id);
+    if (next.length === stored.length) throw new Error(`Environment not found: ${id}`);
+    this.writeStored(next);
+  }
+}
