@@ -17,6 +17,7 @@ const search = ref('');
 const onlyRunnable = ref(false);
 const category = ref<'all' | ScriptCategory>('all');
 const argsByScript = reactive<Record<string, string>>({});
+const expanded = reactive<Record<string, boolean>>({});
 
 const categories: ('all' | ScriptCategory)[] = [
   'all',
@@ -35,10 +36,15 @@ const filtered = computed(() => {
     if (onlyRunnable.value && !s.runnable) return false;
     if (category.value !== 'all' && s.category !== category.value) return false;
     if (!q) return true;
+    const paramMatch = (s.params ?? []).some(
+      (p) => p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q),
+    );
     return (
       s.name.toLowerCase().includes(q) ||
       s.command.toLowerCase().includes(q) ||
-      s.description.toLowerCase().includes(q)
+      s.description.toLowerCase().includes(q) ||
+      (s.details ?? '').toLowerCase().includes(q) ||
+      paramMatch
     );
   });
 });
@@ -48,6 +54,16 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
   const end = finishedAt ?? Date.now();
   const sec = Math.max(0, (end - startedAt) / 1000);
   return sec < 10 ? `${sec.toFixed(1)}s` : `${Math.round(sec)}s`;
+}
+
+function skipReasonText(script: ScriptInfo): string | undefined {
+  if (script.reasonText) return script.reasonText;
+  if (script.reason) return t.commands.reasons[script.reason];
+  return undefined;
+}
+
+function applyExample(scriptName: string, example: string) {
+  argsByScript[scriptName] = example;
 }
 </script>
 
@@ -97,15 +113,28 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
         <div class="grow stack" style="gap: 5px">
           <div class="row">
             <strong class="mono">{{ script.name }}</strong>
-            <span class="pill" :title="t.tips.cmdCategory">{{ t.commands.categories[script.category] }}</span>
+            <span class="pill" :title="t.tips.cmdCategory">
+              {{ t.commands.categories[script.category] }}
+            </span>
 
             <span
               v-if="!script.runnable"
               class="pill"
-              :title="script.reason ? t.commands.reasons[script.reason] : t.tips.cmdCliOnly"
+              :title="skipReasonText(script) || t.tips.cmdCliOnly"
             >
               {{ t.commands.cliOnly }}
             </span>
+
+            <button
+              v-if="script.params?.length"
+              type="button"
+              class="sm ghost"
+              :title="t.tips.cmdParams"
+              @click="expanded[script.name] = !expanded[script.name]"
+            >
+              {{ t.commands.paramsToggle(script.params.length) }}
+              {{ expanded[script.name] ? '▴' : '▾' }}
+            </button>
 
             <span v-if="script.runState?.status === 'running'" class="pill starting">
               <span class="dot starting" />
@@ -128,10 +157,11 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
           </div>
 
           <p class="small">{{ script.description }}</p>
+          <p v-if="script.details" class="small muted">{{ script.details }}</p>
           <div class="row small">
             <code class="cmd-code">{{ script.command }}</code>
-            <span v-if="!script.runnable && script.reason" class="faint">
-              · {{ t.commands.reasons[script.reason] }}
+            <span v-if="!script.runnable && skipReasonText(script)" class="faint">
+              · {{ skipReasonText(script) }}
             </span>
           </div>
         </div>
@@ -141,7 +171,7 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
             v-if="script.runnable && script.supportsArgs"
             v-model="argsByScript[script.name]"
             type="text"
-            style="width: 190px; min-height: 28px; font-size: 12.5px"
+            style="width: 210px; min-height: 28px; font-size: 12.5px"
             :placeholder="t.commands.argsPlaceholder"
             :disabled="script.runState?.status === 'running'"
           />
@@ -175,6 +205,45 @@ function formatDuration(startedAt?: number, finishedAt?: number): string {
           >
             {{ t.commands.output }}
           </button>
+        </div>
+
+        <div v-if="expanded[script.name] && script.params?.length" class="cmd-params">
+          <h4>{{ t.commands.paramsTitle }}</h4>
+          <div class="param-grid">
+            <template v-for="param in script.params" :key="param.name">
+              <code class="param-name">{{ param.name }}</code>
+              <div>
+                <span>{{ param.description }}</span>
+                <span v-if="param.default" class="faint">
+                  ({{ t.commands.paramDefault(param.default) }})
+                </span>
+                <button
+                  v-if="script.runnable && param.example"
+                  type="button"
+                  class="example-chip ghost"
+                  style="margin-left: 6px"
+                  :title="t.tips.cmdExample"
+                  @click="applyExample(script.name, param.example)"
+                >
+                  {{ param.example }}
+                </button>
+              </div>
+            </template>
+          </div>
+
+          <div v-if="script.runnable && script.examples?.length" class="row" style="margin-top: 4px">
+            <span class="small muted">{{ t.commands.examplesTitle }}:</span>
+            <button
+              v-for="(ex, idx) in script.examples"
+              :key="idx"
+              type="button"
+              class="example-chip"
+              :title="t.tips.cmdExample"
+              @click="applyExample(script.name, ex)"
+            >
+              {{ ex || t.commands.defaultExample }}
+            </button>
+          </div>
         </div>
       </div>
     </div>

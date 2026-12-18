@@ -4,13 +4,17 @@ import { basename, join } from 'node:path';
 import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
   CustomServiceDef,
+  DevConsoleManifest,
   EnvironmentRecord,
   GitInfo,
+  ManifestScriptDoc,
   ScriptCategory,
   ScriptInfo,
   ScriptSkipReason,
   ServiceDef,
 } from './types.ts';
+
+export const MANIFEST_FILENAME = 'dev-console.json';
 
 interface PkgJson {
   name?: string;
@@ -25,6 +29,10 @@ function readJson<T>(filePath: string): T | undefined {
   } catch {
     return undefined;
   }
+}
+
+export function loadManifest(dir: string): DevConsoleManifest | undefined {
+  return readJson<DevConsoleManifest>(join(dir, MANIFEST_FILENAME));
 }
 
 export function detectPackageManager(dir: string): 'pnpm' | 'npm' | 'yarn' {
@@ -42,8 +50,7 @@ export function runPrefix(pm: 'pnpm' | 'npm' | 'yarn', script: string): string {
 }
 
 /**
- * Extracts script descriptions from a markdown table in docs/TOOLS.md.
- * Combines the purpose column with any extra notes from the run column.
+ * Fallback parser for projects that document commands in a markdown table (e.g. docs/TOOLS.md).
  */
 export function parseToolsDoc(markdown: string): Map<string, string> {
   const docs = new Map<string, string>();
@@ -55,11 +62,9 @@ export function parseToolsDoc(markdown: string): Map<string, string> {
     const [purpose, runCol] = cols;
     if (!purpose || !runCol || /^i want to$/i.test(purpose)) continue;
 
-    // Find every `pnpm <script>` mention in the run column.
-    const matches = [...runCol.matchAll(/`pnpm\s+([a-z0-9:_-]+)(?:\s+[^`]*)?`/gi)];
+    const matches = [...runCol.matchAll(/`(?:pnpm|npm run|yarn)\s+([a-z0-9:_-]+)(?:\s+[^`]*)?`/gi)];
     if (!matches.length) continue;
 
-    // Clean any markdown links in the run column and extract extra notes beyond the bare command.
     const cleanedRun = runCol
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/\s+/g, ' ')
@@ -81,106 +86,69 @@ export function parseToolsDoc(markdown: string): Map<string, string> {
   return docs;
 }
 
-const FALLBACK_SCRIPT_DOCS: Record<string, string> = {
-  bootstrap:
-    'One-time setup for a new computer: installs workspace dependencies, Playwright Chromium, and initial configuration.',
-  console:
-    'Start the local developer console web app (manages dev, preview, tools, health checks, scripts, and other local repos).',
-  dev:
-    'Start the web app (Vite with hot reload) and local Cloudflare Worker API together. Code edits reload automatically.',
+/** Generic fallback descriptions for standard Node/web project scripts when no dev-console.json entry exists. */
+const GENERIC_SCRIPT_DOCS: Record<string, string> = {
+  dev: 'Start the local development server with hot reload.',
   start: 'Start the application.',
-  preview:
-    'Automatically rebuilds the production-optimized preview bundle into apps/web/.perf/preview on every start (no hot reload) and serves it with the local API Worker. Restart after code changes to rebuild.',
-  'preview:smoke':
-    'Run the Playwright smoke test against a running preview server and local API (append the port if not 4173). Requires Playwright Chromium.',
-  build:
-    'Type-check every workspace package and build the production web bundle into apps/web/dist (also runs brand checks).',
-  test: 'Run all unit tests across every workspace package.',
-  check:
-    'Run type-checks and unit tests for every project (under a minute). Pass --full to also run the production web build and smoke test.',
-  ship:
-    'Pull with rebase, run pnpm check, and push committed changes to the remote. Requires a clean working tree.',
-  bench:
-    'Run headless Playwright performance benchmarks and capture screenshots into apps/web/.perf. Useful flags: --against main~3, --menu, --serve, --results.',
-  shot:
-    'Capture a clean screenshot without menus into apps/web/.perf. Example args: cockpit, --at 950,700 --away 60 --up 35, --aircraft, --preset, --season, --map.',
-  prof:
-    'Profile one scene for CPU hotspots, GC, textures, and mesh counts (e.g. args: flight). Outputs to apps/web/.perf.',
-  stats:
-    'Inspect telemetry statistics (frame rates, aircraft loading, errors, controllers) from the local API, or pass --remote for production.',
-  'db:pull': 'Copy the production D1 database into your local dev database.',
-  'controllers:export': 'Export the local controller database into the repository for shipping (see docs/CONTROLLER_DB.md).',
-  'controllers:sdl-names': 'Import controller names from SDL GameControllerDB into the controller dataset.',
-  models: 'Rebuild aircraft 3D models via the asset pipeline. Requires Blender installed.',
-  trees: 'Rebuild tree 3D models and billboards via the asset pipeline. Requires Blender installed.',
-  desktop:
-    'Launch the unpackaged Electron desktop prototype from apps/desktop/dist. Does not rebuild automatically — run desktop:build first after web changes.',
-  'desktop:build':
-    'Build the web app in preview mode into apps/desktop/dist for the Electron desktop prototype. Run this before pnpm desktop after web changes.',
-  'desktop:windows':
-    'Build the offline web bundle, verify brand assets, and assemble a standalone Windows test folder under apps/desktop/.perf/windows-*/.',
-  'desktop:smoke':
-    'Run the automated Electron desktop smoke test with a temporary profile (checks API, sandbox, flight, and audio). Needs the local API running.',
-  android:
-    'Rebuild apps/web/dist in Android offline mode, run brand checks, sync Capacitor, and assemble a debug APK. Requires JDK 21 and Android SDK.',
-  'android:smoke':
-    'Run the Playwright WebView smoke test against an attached Android device (pass the adb device SERIAL as an argument).',
+  preview: 'Serve a production-mode preview build locally.',
+  build: 'Build or type-check the project.',
+  test: 'Run the test suite.',
+  lint: 'Run static code linting.',
+  typecheck: 'Run TypeScript type checking.',
+  check: 'Run project verification checks.',
 };
-
-const ARGS_SUPPORTED = new Set([
-  'check',
-  'bench',
-  'shot',
-  'prof',
-  'stats',
-  'preview:smoke',
-  'android:smoke',
-  'test',
-  'build',
-]);
 
 export function classifyScript(
   name: string,
   command: string,
   docMap: Map<string, string>,
+  manifestDoc?: ManifestScriptDoc,
 ): ScriptInfo {
-  const fromDocs = docMap.get(name);
-  const fallback = FALLBACK_SCRIPT_DOCS[name];
   const description =
-    fallback && fromDocs && !fromDocs.includes('—')
-      ? fallback
-      : (fromDocs ?? fallback ?? `Runs \`${command}\`.`);
+    manifestDoc?.summary ?? docMap.get(name) ?? GENERIC_SCRIPT_DOCS[name] ?? `Runs \`${command}\`.`;
 
-  let category: ScriptCategory = 'other';
-  if (/^(dev|preview|start|console|desktop|android)/.test(name)) category = 'app';
-  else if (/^(check|test|build|lint|typecheck|.*:smoke)$/.test(name)) category = 'quality';
-  else if (/^(bench|shot|prof|stats)$/.test(name)) category = 'perf';
-  else if (/^(models|trees)/.test(name)) category = 'assets';
-  else if (/^(db:|controllers:)/.test(name)) category = 'data';
-  else if (/^(ship|bootstrap|release|deploy)/.test(name)) category = 'release';
-
-  let runnable = true;
-  let reason: ScriptSkipReason | undefined;
-
-  if (name === 'ship') {
-    runnable = false;
-    reason = 'gitPush';
-  } else if (name === 'bootstrap') {
-    runnable = false;
-    reason = 'interactiveSetup';
-  } else if (name === 'dev' || name === 'preview' || name === 'console') {
-    runnable = false;
-    reason = 'longRunningServer';
+  let category: ScriptCategory = manifestDoc?.category ?? 'other';
+  if (!manifestDoc?.category) {
+    if (/^(dev|preview|start|console|desktop|android)/.test(name)) category = 'app';
+    else if (/^(check|test|build|lint|typecheck|.*:smoke)$/.test(name)) category = 'quality';
+    else if (/^(bench|shot|prof|stats)$/.test(name)) category = 'perf';
+    else if (/^(models|trees)/.test(name)) category = 'assets';
+    else if (/^(db:|controllers:)/.test(name)) category = 'data';
+    else if (/^(ship|bootstrap|release|deploy)/.test(name)) category = 'release';
   }
+
+  let runnable = manifestDoc?.runnable ?? true;
+  let reason: ScriptSkipReason | undefined;
+  let reasonText = manifestDoc?.reason;
+
+  if (manifestDoc?.runnable === undefined) {
+    if (name === 'ship' || name === 'release' || name === 'deploy') {
+      runnable = false;
+      reason = 'gitPush';
+    } else if (name === 'bootstrap') {
+      runnable = false;
+      reason = 'interactiveSetup';
+    } else if (name === 'dev' || name === 'preview' || name === 'console') {
+      runnable = false;
+      reason = 'longRunningServer';
+    }
+  }
+
+  const supportsArgs =
+    manifestDoc?.supportsArgs ?? Boolean(manifestDoc?.params?.length || manifestDoc?.examples?.length);
 
   return {
     name,
     command,
     description,
+    details: manifestDoc?.details,
     category,
     runnable,
     reason,
-    supportsArgs: ARGS_SUPPORTED.has(name),
+    reasonText,
+    supportsArgs,
+    params: manifestDoc?.params,
+    examples: manifestDoc?.examples,
   };
 }
 
@@ -234,14 +202,54 @@ export function discoverScripts(dir: string): ScriptInfo[] {
   const pkg = readJson<PkgJson>(join(dir, 'package.json'));
   if (!pkg?.scripts) return [];
 
+  const manifest = loadManifest(dir);
   const toolsDocPath = join(dir, 'docs', 'TOOLS.md');
   const docMap = existsSync(toolsDocPath)
     ? parseToolsDoc(readFileSync(toolsDocPath, 'utf8'))
     : new Map<string, string>();
 
   return Object.entries(pkg.scripts).map(([name, command]) =>
-    classifyScript(name, command, docMap),
+    classifyScript(name, command, docMap, manifest?.scripts?.[name]),
   );
+}
+
+function discoverToolDirs(dir: string, pm: 'pnpm' | 'npm' | 'yarn', relDirs: string[]): ServiceDef[] {
+  const found: ServiceDef[] = [];
+  for (const rel of relDirs) {
+    const absTools = join(dir, rel);
+    if (!existsSync(absTools)) continue;
+    for (const entry of readdirSync(absTools, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'console') continue;
+      const toolPath = join(absTools, entry.name);
+      const toolPkg = readJson<PkgJson>(join(toolPath, 'package.json'));
+      if (!toolPkg?.scripts?.dev) continue;
+      const port = detectToolPort(toolPath);
+      const url = port ? `http://localhost:${port}` : undefined;
+      const titleHint = readHtmlTitle(toolPath);
+      const pkgName = toolPkg.name || entry.name;
+      const command =
+        pm === 'pnpm'
+          ? `pnpm --filter ${pkgName} dev`
+          : pm === 'yarn'
+            ? `yarn workspace ${pkgName} dev`
+            : `npm --workspace ${pkgName} run dev`;
+      const normRel = rel.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      found.push({
+        id: `tool:${entry.name}`,
+        kind: 'tool',
+        name: pkgName,
+        description: toolPkg.description || `Tool app in ${normRel}/${entry.name}`,
+        command,
+        cwd: dir,
+        url,
+        healthUrl: port ? `http://127.0.0.1:${port}` : undefined,
+        port,
+        titleHint,
+        cmdHints: [`${normRel}/${entry.name}`],
+      });
+    }
+  }
+  return found;
 }
 
 export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
@@ -251,86 +259,27 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
   const pm = detectPackageManager(dir);
   const pkg = readJson<PkgJson>(join(dir, 'package.json'));
   const scripts = pkg?.scripts ?? {};
+  const manifest = loadManifest(dir);
   const services: ServiceDef[] = [];
 
-  const isFlightRepo =
-    existsSync(join(dir, 'apps', 'web', 'package.json')) &&
-    existsSync(join(dir, 'apps', 'server', 'package.json'));
-
-  if (isFlightRepo) {
-    const webTitle = readHtmlTitle(join(dir, 'apps', 'web'));
-    if (scripts.dev) {
+  if (manifest?.services?.length) {
+    for (const svc of manifest.services) {
       services.push({
-        id: 'dev',
-        kind: 'dev',
-        name: 'Development Environment',
-        description: 'Web app (Vite hot reload) + local API Worker. Code edits reload automatically.',
-        command: runPrefix(pm, 'dev'),
+        id: svc.id,
+        kind: svc.kind ?? 'dev',
+        name: svc.name,
+        description: svc.description,
+        command: svc.command,
         cwd: dir,
-        url: 'http://localhost:5173',
-        healthUrl: 'http://127.0.0.1:5173',
-        port: 5173,
-        titleHint: webTitle,
-        cmdHints: ['apps/web', 'vite'],
+        url: svc.url,
+        healthUrl: svc.healthUrl ?? svc.url,
+        port: svc.port,
+        titleHint: svc.titleHint,
+        cmdHints: svc.cmdHints,
       });
-    }
-    if (scripts.preview) {
-      services.push({
-        id: 'preview',
-        kind: 'preview',
-        name: 'Preview Build',
-        description:
-          'Rebuilds the production-optimized preview bundle (apps/web/.perf/preview) on every start, with no hot reload, and serves it with the local API Worker. Restart to pick up new changes.',
-        command: runPrefix(pm, 'preview'),
-        cwd: dir,
-        url: 'http://localhost:4173',
-        healthUrl: 'http://127.0.0.1:4173',
-        port: 4173,
-        titleHint: webTitle,
-        cmdHints: ['vite', 'preview'],
-      });
-    }
-    services.push({
-      id: 'api',
-      kind: 'api',
-      name: 'Local API Worker',
-      description: 'Local Cloudflare Worker API (:8787) shared by dev, preview, desktop prototype, and tool apps.',
-      command: 'pnpm --filter @f-light/server dev',
-      cwd: dir,
-      url: 'http://127.0.0.1:8787/v1/health',
-      healthUrl: 'http://127.0.0.1:8787/v1/health',
-      port: 8787,
-      cmdHints: ['wrangler'],
-    });
-
-    // Auto-discover apps/tools/* (excluding console itself)
-    const toolsDir = join(dir, 'apps', 'tools');
-    if (existsSync(toolsDir)) {
-      for (const entry of readdirSync(toolsDir, { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name === 'console') continue;
-        const toolPath = join(toolsDir, entry.name);
-        const toolPkg = readJson<PkgJson>(join(toolPath, 'package.json'));
-        if (!toolPkg?.scripts?.dev) continue;
-        const port = detectToolPort(toolPath);
-        const url = port ? `http://localhost:${port}` : undefined;
-        const titleHint = readHtmlTitle(toolPath);
-        services.push({
-          id: `tool:${entry.name}`,
-          kind: 'tool',
-          name: toolPkg.name || entry.name,
-          description: toolPkg.description || `Tool app in apps/tools/${entry.name}`,
-          command: `pnpm --filter ${toolPkg.name || entry.name} dev`,
-          cwd: dir,
-          url,
-          healthUrl: port ? `http://127.0.0.1:${port}` : undefined,
-          port,
-          titleHint,
-          cmdHints: [`apps/tools/${entry.name}`],
-        });
-      }
     }
   } else {
-    // Generic Node / web project registered from elsewhere on the computer
+    // Generic Node / web project auto-discovery
     const appTitle = readHtmlTitle(dir);
     if (scripts.dev) {
       const port = detectToolPort(dir) ?? 5173;
@@ -373,6 +322,15 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         port: 4173,
         titleHint: appTitle,
       });
+    }
+  }
+
+  // Discover sibling tools from manifest.toolsDirs (or default apps/tools if it exists)
+  const toolDirs = manifest?.toolsDirs ?? (existsSync(join(dir, 'apps', 'tools')) ? ['apps/tools'] : []);
+  if (toolDirs.length) {
+    const existingIds = new Set(services.map((s) => s.id));
+    for (const tool of discoverToolDirs(dir, pm, toolDirs)) {
+      if (!existingIds.has(tool.id)) services.push(tool);
     }
   }
 

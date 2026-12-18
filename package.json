@@ -2,7 +2,10 @@
   "name": "console",
   "private": true,
   "type": "module",
-  "description": "Developer console for f-light simulator: manages dev/preview/tool servers, health checks, documented package.json scripts, and other local environments.",
+  "description": "Portable local developer console: manages dev/preview/tool servers, health checks, documented package.json scripts (via dev-console.json), LAN trusted devices, and other local environments.",
+  "bin": {
+    "dev-console": "./server/standalone.ts"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.node.json",

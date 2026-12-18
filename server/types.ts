@@ -92,14 +92,56 @@ export interface ScriptRunState {
   logKey: string;
 }
 
+export interface ScriptParamDoc {
+  name: string;
+  description: string;
+  default?: string;
+  example?: string;
+}
+
+export interface ManifestScriptDoc {
+  summary: string;
+  details?: string;
+  category?: ScriptCategory;
+  runnable?: boolean;
+  reason?: string;
+  supportsArgs?: boolean;
+  params?: ScriptParamDoc[];
+  examples?: string[];
+}
+
+export interface ManifestServiceDef {
+  id: string;
+  kind?: ServiceKind;
+  name: string;
+  description: string;
+  command: string;
+  url?: string;
+  healthUrl?: string;
+  port?: number;
+  titleHint?: string;
+  cmdHints?: string[];
+}
+
+export interface DevConsoleManifest {
+  $schema?: string;
+  services?: ManifestServiceDef[];
+  toolsDirs?: string[];
+  scripts?: Record<string, ManifestScriptDoc>;
+}
+
 export interface ScriptInfo {
   name: string;
   command: string;
   description: string;
+  details?: string;
   category: ScriptCategory;
   runnable: boolean;
   reason?: ScriptSkipReason;
+  reasonText?: string;
   supportsArgs?: boolean;
+  params?: ScriptParamDoc[];
+  examples?: string[];
   runState?: ScriptRunState;
 }
 

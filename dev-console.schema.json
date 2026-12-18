@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev-console.schema.json",
+  "title": "Developer Console Manifest",
+  "description": "Project-level documentation for services, tool directories, and package.json scripts shown in the Developer Console.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "toolsDirs": {
+      "type": "array",
+      "description": "Relative directories containing sibling tool packages with their own package.json dev script (e.g. [\"apps/tools\"]).",
+      "items": { "type": "string" }
+    },
+    "services": {
+      "type": "array",
+      "description": "Long-running apps/servers managed from the Apps & Health tab.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "description", "command"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "enum": ["dev", "preview", "api", "tool", "custom"] },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "command": { "type": "string" },
+          "url": { "type": "string" },
+          "healthUrl": { "type": "string" },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "titleHint": { "type": "string" },
+          "cmdHints": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "scripts": {
+      "type": "object",
+      "description": "Documentation and parameter reference keyed by package.json script name.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["summary"],
+        "additionalProperties": false,
+        "properties": {
+          "summary": { "type": "string" },
+          "details": { "type": "string" },
+          "category": { "enum": ["app", "quality", "perf", "assets", "data", "release", "other"] },
+          "runnable": { "type": "boolean" },
+          "reason": { "type": "string" },
+          "supportsArgs": { "type": "boolean" },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "description"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "description": { "type": "string" },
+                "default": { "type": "string" },
+                "example": { "type": "string" }
+              }
+            }
+          },
+          "examples": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

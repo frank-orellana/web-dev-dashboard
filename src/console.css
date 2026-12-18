@@ -375,3 +375,31 @@ html, body {
   padding: 22px;
   gap: 14px;
 }
+
+/* Command parameter reference */
+.dcon .cmd-params {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dcon .param-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, auto) 1fr;
+  gap: 6px 14px;
+  align-items: baseline;
+  font-size: 12.5px;
+}
+.dcon .param-name {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.dcon .example-chip {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
+}

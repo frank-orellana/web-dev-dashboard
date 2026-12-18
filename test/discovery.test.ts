@@ -8,6 +8,7 @@ import {
   classifyScript,
   discoverScripts,
   discoverServices,
+  loadManifest,
   parseToolsDoc,
 } from '../server/discovery.ts';
 import {
@@ -39,11 +40,17 @@ test('parseToolsDoc extracts script descriptions from markdown tables', () => {
 
 test('classifyScript marks ship/bootstrap/dev as non-runnable and check as runnable with args', () => {
   const docs = new Map([['check', 'Know if everything holds — `pnpm check` (--full adds build)']]);
-  const check = classifyScript('check', 'node scripts/check.mjs', docs);
+  const check = classifyScript('check', 'node scripts/check.mjs', docs, {
+    summary: 'Runs type-checks and unit tests.',
+    category: 'quality',
+    supportsArgs: true,
+    params: [{ name: '--full', description: 'Run full build and smoke test.' }],
+  });
   assert.equal(check.runnable, true);
   assert.equal(check.supportsArgs, true);
   assert.equal(check.category, 'quality');
-  assert.equal(check.description, 'Know if everything holds — `pnpm check` (--full adds build)');
+  assert.equal(check.description, 'Runs type-checks and unit tests.');
+  assert.equal(check.params?.length, 1);
 
   const ship = classifyScript('ship', 'node scripts/ship.mjs', docs);
   assert.equal(ship.runnable, false);
@@ -52,6 +59,25 @@ test('classifyScript marks ship/bootstrap/dev as non-runnable and check as runna
   const dev = classifyScript('dev', 'pnpm --parallel dev', docs);
   assert.equal(dev.runnable, false);
   assert.equal(dev.reason, 'longRunningServer');
+});
+
+test('root dev-console.json documents every script and includes params for shot/bench/ship', () => {
+  const manifest = loadManifest(repoRoot);
+  assert.ok(manifest, 'root dev-console.json should exist');
+
+  const scripts = discoverScripts(repoRoot);
+  for (const s of scripts) {
+    assert.ok(manifest.scripts?.[s.name], `root dev-console.json should document script "${s.name}"`);
+  }
+
+  const shot = scripts.find((s) => s.name === 'shot');
+  assert.ok(shot?.params?.some((p) => p.name === '--at x,z'));
+  assert.ok((shot?.examples?.length ?? 0) > 0);
+
+  const ship = scripts.find((s) => s.name === 'ship');
+  assert.equal(ship?.runnable, false);
+  assert.ok(ship?.reasonText);
+  assert.ok(ship?.params?.some((p) => p.name === '--full'));
 });
 
 test('discoverServices finds dev, preview, api, and other apps/tools in f-light-simulator', () => {
