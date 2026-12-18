@@ -2,18 +2,28 @@ import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { createConsoleApiHandler } from './server/api.ts';
+import { DeviceStore } from './server/devices.ts';
 import { ConsoleManager } from './server/processManager.ts';
 import { EnvironmentStore } from './server/store.ts';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
+const consolePort = Number(process.env.CONSOLE_PORT) || 5182;
 
 const consoleApiPlugin = (): Plugin => ({
   name: 'console-api',
   apply: 'serve',
   configureServer(server) {
     const store = new EnvironmentStore(process.env.CONSOLE_ROOT || repoRoot);
+    const devices = new DeviceStore();
     const manager = new ConsoleManager(store);
-    const handler = createConsoleApiHandler(manager);
+    const handler = createConsoleApiHandler(manager, {
+      devices,
+      port: consolePort,
+      onRestart: async () => {
+        await manager.dispose();
+        await server.restart();
+      },
+    });
 
     server.middlewares.use((req, res, next) => {
       if (!req.url?.startsWith('/console-api')) return next();
@@ -29,7 +39,8 @@ const consoleApiPlugin = (): Plugin => ({
 export default defineConfig({
   plugins: [vue(), consoleApiPlugin()],
   server: {
-    port: Number(process.env.CONSOLE_PORT) || 5182,
+    host: true,
+    port: consolePort,
     fs: { allow: [repoRoot] },
   },
 });

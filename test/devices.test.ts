@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createConsoleApiHandler } from '../server/api.ts';
+import { DEVICE_COOKIE_NAME, DeviceStore, isLocalAddress } from '../server/devices.ts';
+import { ConsoleManager } from '../server/processManager.ts';
+import { EnvironmentStore } from '../server/store.ts';
+
+test('isLocalAddress distinguishes loopback from LAN addresses', () => {
+  assert.equal(isLocalAddress('127.0.0.1'), true);
+  assert.equal(isLocalAddress('::1'), true);
+  assert.equal(isLocalAddress('::ffff:127.0.0.1'), true);
+  assert.equal(isLocalAddress('192.168.1.42'), false);
+  assert.equal(isLocalAddress('::ffff:192.168.1.42'), false);
+  assert.equal(isLocalAddress(undefined), false);
+});
+
+test('DeviceStore pairs once, hashes tokens on disk, verifies, and revokes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'console-dev-'));
+  const filePath = join(root, 'devices.json');
+
+  try {
+    const store = new DeviceStore(filePath);
+    const challenge = store.createPairingChallenge('My Phone', 1000);
+    assert.match(challenge.code, /^\d{6}$/);
+
+    // Redeem with formatted code (spaces/dash tolerated)
+    const { device, rawToken } = store.redeemPairing(
+      { code: `${challenge.code.slice(0, 3)}-${challenge.code.slice(3)}` },
+      2000,
+    );
+    assert.equal(device.name, 'My Phone');
+
+    // One-time code cannot be reused
+    assert.throws(() => store.redeemPairing({ code: challenge.code }, 2500), /Invalid or expired/);
+
+    // Raw token must NOT appear in devices.json
+    const disk = readFileSync(filePath, 'utf8');
+    assert.ok(!disk.includes(rawToken), 'raw secret token must never be stored on disk');
+
+    // Reloaded store verifies valid token and rejects wrong token
+    const reloaded = new DeviceStore(filePath);
+    assert.equal(reloaded.verifyToken(rawToken)?.id, device.id);
+    assert.equal(reloaded.verifyToken('wrong-token'), undefined);
+
+    // Revoke invalidates token
+    reloaded.revoke(device.id);
+    assert.equal(reloaded.verifyToken(rawToken), undefined);
+    assert.equal(reloaded.list().length, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and supports restart', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'console-lan-'));
+  const primaryDir = join(root, 'primary');
+  mkdirSync(primaryDir, { recursive: true });
+  writeFileSync(join(primaryDir, 'package.json'), JSON.stringify({ name: 'lan-demo' }));
+
+  const envStore = new EnvironmentStore(primaryDir, join(root, 'environments.json'));
+  const deviceStore = new DeviceStore(join(root, 'devices.json'));
+  const manager = new ConsoleManager(envStore, { startHealthPolling: false });
+
+  let restarted = false;
+  const handler = createConsoleApiHandler(manager, {
+    devices: deviceStore,
+    onRestart: () => {
+      restarted = true;
+    },
+    // Allow tests to simulate a phone on the LAN via x-test-remote header.
+    getRemoteAddress: (req) =>
+      (req.headers['x-test-remote'] as string | undefined) ?? '127.0.0.1',
+  });
+
+  const server = http.createServer((req, res) => {
+    void handler(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}/console-api`;
+
+  try {
+    // 1. Untrusted LAN phone is blocked from /state
+    const blocked = await fetch(`${base}/state`, {
+      headers: { 'x-test-remote': '192.168.1.50' },
+    });
+    assert.equal(blocked.status, 401);
+
+    // 2. Localhost generates a pairing challenge
+    const chRes = await fetch(`${base}/devices/challenge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: 'Pixel' }),
+    });
+    assert.equal(chRes.status, 201);
+    const { challenge } = (await chRes.json()) as { challenge: { code: string } };
+
+    // 3. Phone pairs using the 6-digit code
+    const pairRes = await fetch(`${base}/devices/pair`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-remote': '192.168.1.50',
+      },
+      body: JSON.stringify({ code: challenge.code, name: 'Lando Phone' }),
+    });
+    assert.equal(pairRes.status, 200);
+    const setCookie = pairRes.headers.get('set-cookie') ?? '';
+    assert.ok(setCookie.includes(`${DEVICE_COOKIE_NAME}=`));
+    assert.ok(setCookie.includes('HttpOnly'));
+    const cookiePair = setCookie.split(';')[0];
+    const { device } = (await pairRes.json()) as { device: { id: string; name: string } };
+    assert.equal(device.name, 'Lando Phone');
+
+    // 4. Phone can now access /state with its cookie
+    const okRes = await fetch(`${base}/state`, {
+      headers: {
+        'x-test-remote': '192.168.1.50',
+        Cookie: cookiePair,
+      },
+    });
+    assert.equal(okRes.status, 200);
+
+    // 5. Revoking the device immediately blocks the phone again
+    const revRes = await fetch(`${base}/devices/${encodeURIComponent(device.id)}`, {
+      method: 'DELETE',
+    });
+    assert.equal(revRes.status, 200);
+
+    const afterRevoke = await fetch(`${base}/state`, {
+      headers: {
+        'x-test-remote': '192.168.1.50',
+        Cookie: cookiePair,
+      },
+    });
+    assert.equal(afterRevoke.status, 401);
+
+    // 6. Restart console endpoint triggers onRestart
+    const restartRes = await fetch(`${base}/console/restart`, { method: 'POST' });
+    assert.equal(restartRes.status, 200);
+    await new Promise((r) => setTimeout(r, 220));
+    assert.equal(restarted, true);
+  } finally {
+    server.close();
+    await manager.dispose();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+  }
+});

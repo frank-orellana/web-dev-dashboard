@@ -341,3 +341,32 @@ html, body {
 .dcon .log-ts { color: var(--faint); flex-shrink: 0; user-select: none; }
 .dcon .log-line.stderr .log-text { color: #ff9b9b; }
 .dcon .log-line.system .log-text { color: var(--accent); }
+
+/* Pairing & Devices */
+.dcon .pair-box {
+  background: var(--bg);
+  border: 1px solid var(--accent-2);
+  border-radius: var(--r);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dcon .pair-code {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+.dcon .gate-wrap {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.dcon .gate-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 22px;
+  gap: 14px;
+}

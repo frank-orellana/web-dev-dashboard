@@ -119,8 +119,31 @@ export interface LogEntry {
   line: string;
 }
 
+export interface TrustedDeviceInfo {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastSeenAt: number;
+  userAgent?: string;
+}
+
+export interface PairingChallenge {
+  code: string;
+  token: string;
+  label?: string;
+  expiresAt: number;
+}
+
+export interface NetworkInfo {
+  port: number;
+  lanUrls: string[];
+  isLocalClient: boolean;
+  currentDeviceId?: string;
+}
+
 export interface ConsoleStateSnapshot {
   updatedAt: number;
   primaryEnvId: string;
   environments: EnvironmentSnapshot[];
+  network?: NetworkInfo;
 }

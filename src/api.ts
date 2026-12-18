@@ -2,8 +2,11 @@ import type {
   ConsoleStateSnapshot,
   CustomServiceDef,
   LogEntry,
+  NetworkInfo,
+  PairingChallenge,
   ScriptRunState,
   ServiceStatus,
+  TrustedDeviceInfo,
 } from '../server/types.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -22,6 +25,53 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const consoleApi = {
+  getAuthStatus(): Promise<{
+    authenticated: boolean;
+    isLocal: boolean;
+    device?: TrustedDeviceInfo;
+  }> {
+    return request('/auth/status');
+  },
+
+  pairDevice(input: {
+    code?: string;
+    token?: string;
+    name?: string;
+  }): Promise<{ ok: boolean; device: TrustedDeviceInfo }> {
+    return request('/devices/pair', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getDevices(): Promise<{
+    devices: TrustedDeviceInfo[];
+    challenges: PairingChallenge[];
+    network: NetworkInfo;
+  }> {
+    return request('/devices');
+  },
+
+  createPairingChallenge(label?: string): Promise<{
+    challenge: PairingChallenge;
+    network: NetworkInfo;
+  }> {
+    return request('/devices/challenge', {
+      method: 'POST',
+      body: JSON.stringify({ label }),
+    });
+  },
+
+  revokeDevice(deviceId: string): Promise<{ devices: TrustedDeviceInfo[] }> {
+    return request(`/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  restartConsole(): Promise<{ restarting: boolean }> {
+    return request('/console/restart', { method: 'POST' });
+  },
+
   getState(): Promise<ConsoleStateSnapshot> {
     return request<ConsoleStateSnapshot>('/state');
   },

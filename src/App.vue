@@ -9,17 +9,23 @@ import type {
 } from '../server/types.ts';
 import { consoleApi } from './api.ts';
 import CommandsView from './components/CommandsView.vue';
+import DevicesView from './components/DevicesView.vue';
 import EnvironmentsView from './components/EnvironmentsView.vue';
 import LogDrawer from './components/LogDrawer.vue';
+import PairingGate from './components/PairingGate.vue';
 import ServiceCard from './components/ServiceCard.vue';
 import { i18n, t } from './i18n/index.ts';
 
-type Tab = 'apps' | 'commands' | 'environments';
+type Tab = 'apps' | 'commands' | 'environments' | 'devices';
 
 const state = ref<ConsoleStateSnapshot | null>(null);
 const activeEnvId = ref('primary');
 const tab = ref<Tab>('apps');
 const connected = ref(false);
+const authChecked = ref(false);
+const authenticated = ref(true);
+const pairTokenFromUrl = ref<string | undefined>(undefined);
+const restartingConsole = ref(false);
 const errorBanner = ref('');
 const okBanner = ref('');
 const busyKeys = ref(new Set<string>());
@@ -114,8 +120,25 @@ async function runServiceAction(
   }
 }
 
+function resolveClientUrl(rawUrl: string): string {
+  const host = window.location.hostname;
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+    return rawUrl;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+      parsed.hostname = host;
+      return parsed.toString();
+    }
+  } catch {
+    // keep raw URL
+  }
+  return rawUrl;
+}
+
 function openUrl(url: string) {
-  window.open(url, '_blank', 'noopener,noreferrer');
+  window.open(resolveClientUrl(url), '_blank', 'noopener,noreferrer');
 }
 
 async function startAndOpen(service: ServiceSnapshot) {
@@ -210,18 +233,45 @@ async function refreshHealth() {
   }
 }
 
+async function restartConsole() {
+  if (!window.confirm(t.header.confirmRestart)) return;
+  restartingConsole.value = true;
+  connected.value = false;
+  unsubscribe?.();
+  unsubscribe = undefined;
+  try {
+    await consoleApi.restartConsole();
+  } catch (err) {
+    restartingConsole.value = false;
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+    startStream();
+    return;
+  }
+  // Wait for the server to bounce and come back online.
+  const deadline = Date.now() + 25_000;
+  await new Promise((r) => setTimeout(r, 900));
+  while (Date.now() < deadline) {
+    try {
+      state.value = await consoleApi.getState();
+      restartingConsole.value = false;
+      startStream();
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 600));
+    }
+  }
+  restartingConsole.value = false;
+  setNotice('bad', t.errors.loadFailed);
+}
+
 function toggleLang() {
   const next = i18n.realCurrentLang === 'es' ? 'en' : 'es';
   i18n.selectLang(next);
   document.documentElement.lang = i18n.realCurrentLang;
 }
 
-onMounted(async () => {
-  try {
-    state.value = await consoleApi.getState();
-  } catch {
-    setNotice('bad', t.errors.loadFailed);
-  }
+function startStream() {
+  unsubscribe?.();
   unsubscribe = consoleApi.subscribe({
     onState: (next) => {
       state.value = next;
@@ -235,6 +285,40 @@ onMounted(async () => {
       connected.value = isConn;
     },
   });
+}
+
+async function initAuthenticatedSession() {
+  authenticated.value = true;
+  if (pairTokenFromUrl.value) {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('pair');
+    window.history.replaceState({}, '', cleanUrl.toString());
+    pairTokenFromUrl.value = undefined;
+  }
+  try {
+    state.value = await consoleApi.getState();
+  } catch {
+    setNotice('bad', t.errors.loadFailed);
+  }
+  startStream();
+}
+
+onMounted(async () => {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('pair');
+  if (token) pairTokenFromUrl.value = token;
+
+  try {
+    const status = await consoleApi.getAuthStatus();
+    authenticated.value = status.authenticated;
+    authChecked.value = true;
+    if (status.authenticated) {
+      await initAuthenticatedSession();
+    }
+  } catch {
+    authChecked.value = true;
+    setNotice('bad', t.errors.loadFailed);
+  }
 });
 
 onUnmounted(() => {
@@ -244,6 +328,13 @@ onUnmounted(() => {
 
 <template>
   <div class="dcon">
+    <PairingGate
+      v-if="authChecked && !authenticated"
+      :initial-token="pairTokenFromUrl"
+      @paired="initAuthenticatedSession"
+    />
+
+    <template v-else>
     <header class="bar">
       <div class="bar-in">
         <div class="brand">
@@ -267,6 +358,9 @@ onUnmounted(() => {
           >
             {{ t.tabs.environments }}
             <span class="count">{{ state?.environments.length ?? 0 }}</span>
+          </button>
+          <button type="button" :class="{ on: tab === 'devices' }" @click="tab = 'devices'">
+            {{ t.tabs.devices }}
           </button>
         </nav>
 
@@ -296,6 +390,15 @@ onUnmounted(() => {
 
           <button class="sm" type="button" @click="refreshHealth">
             {{ t.header.refreshHealth }}
+          </button>
+
+          <button
+            class="sm"
+            type="button"
+            :disabled="restartingConsole"
+            @click="restartConsole"
+          >
+            {{ restartingConsole ? t.header.restartingConsole : t.header.restartConsole }}
           </button>
 
           <span class="pill" :class="{ running: connected }">
@@ -412,6 +515,11 @@ onUnmounted(() => {
         @add="handleAddEnv"
         @remove="handleRemoveEnv"
       />
+
+      <DevicesView
+        v-else-if="tab === 'devices'"
+        @notice="setNotice"
+      />
     </main>
 
     <LogDrawer
@@ -421,5 +529,6 @@ onUnmounted(() => {
       @clear="clearOpenLogs"
       @close="openLogKey = null"
     />
+    </template>
   </div>
 </template>

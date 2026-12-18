@@ -18,7 +18,22 @@ const emit = defineEmits<{
   logs: [];
 }>();
 
-const effectiveUrl = computed(() => props.service.status.detectedUrl || props.service.url);
+const effectiveUrl = computed(() => {
+  const raw = props.service.status.detectedUrl || props.service.url;
+  if (!raw) return undefined;
+  const host = window.location.hostname;
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return raw;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+      parsed.hostname = host;
+      return parsed.toString();
+    }
+  } catch {
+    // keep raw
+  }
+  return raw;
+});
 const isUp = computed(
   () => props.service.status.state === 'running' || props.service.status.state === 'external',
 );
