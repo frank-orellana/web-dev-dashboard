@@ -71,16 +71,20 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
     assert.equal(runRes.status, 200);
     const runBody = (await runRes.json()) as { runState: { logKey: string } };
 
-    // Wait for the short script to finish and check logs
-    for (let i = 0; i < 20; i++) {
+    // Wait for the short script to finish and check logs (npm startup can exceed 3 s under parallel test load on Windows)
+    let finalStatus: string | undefined;
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
       const s = (await (await fetch(`${base}/state`)).json()) as ConsoleStateSnapshot;
       const hello = s.environments[0]?.scripts.find((sc) => sc.name === 'hello');
-      if (hello?.runState?.status && hello.runState.status !== 'running') break;
-      await new Promise((r) => setTimeout(r, 150));
+      finalStatus = hello?.runState?.status;
+      if (finalStatus && finalStatus !== 'running') break;
+      await new Promise((r) => setTimeout(r, 100));
     }
     const logsRes = await fetch(`${base}/logs/${encodeURIComponent(runBody.runState.logKey)}`);
     assert.equal(logsRes.status, 200);
     const logsBody = (await logsRes.json()) as { entries: { line: string }[] };
+    assert.equal(finalStatus, 'passed', `expected script to pass, got ${finalStatus}; logs: ${JSON.stringify(logsBody.entries)}`);
     assert.ok(logsBody.entries.some((e) => e.line.includes('hello-from-script')));
 
     // DELETE /environments/:id
