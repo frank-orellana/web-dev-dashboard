@@ -18,7 +18,12 @@ export function allowDevice(req: IncomingMessage, res: ServerResponse, store: De
   const token = parseCookie(req.headers.cookie, DEVICE_COOKIE_NAME) || extractBearerToken(req.headers.authorization);
   if (token && store.verifyToken(token)) return true;
   if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
-    const host = new URL(`http://${req.headers.host ?? 'localhost'}`).hostname;
+    let host = 'localhost';
+    try {
+      host = new URL(`http://${req.headers.host ?? 'localhost'}`).hostname;
+    } catch {
+      // malformed Host header: fall back to localhost
+    }
     res.writeHead(302, { Location: `http://${host}:${CONSOLE_PORT}/` });
     res.end();
   } else {

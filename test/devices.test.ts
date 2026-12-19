@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createConsoleApiHandler } from '../server/api.ts';
-import { DEVICE_COOKIE_NAME, DeviceStore, isLocalAddress } from '../server/devices.ts';
+import { DEVICE_COOKIE_NAME, DeviceStore, isLocalAddress, parseCookie } from '../server/devices.ts';
+import { allowDevice } from '../server/guard.ts';
 import { ConsoleManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
@@ -168,5 +169,56 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
     server.close();
     await manager.dispose();
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+  }
+});
+
+test('parseCookie and allowDevice handle malformed Cookie and Host headers without throwing', () => {
+  assert.equal(parseCookie(`${DEVICE_COOKIE_NAME}=%E0%A4%A`, DEVICE_COOKIE_NAME), undefined);
+
+  const root = mkdtempSync(join(tmpdir(), 'console-guard-'));
+  try {
+    const store = new DeviceStore(join(root, 'devices.json'));
+    const mockRes = () => {
+      const state = { status: 0, headers: {} as Record<string, string>, body: '' };
+      return {
+        state,
+        writeHead(status: number, headers: Record<string, string>) {
+          state.status = status;
+          state.headers = headers;
+        },
+        end(body = '') {
+          state.body = body;
+        },
+      };
+    };
+
+    const res1 = mockRes();
+    const ok1 = allowDevice(
+      {
+        socket: { remoteAddress: '192.168.1.42' },
+        method: 'GET',
+        headers: { cookie: `${DEVICE_COOKIE_NAME}=%E0%A4%A` },
+      } as unknown as http.IncomingMessage,
+      res1 as unknown as http.ServerResponse,
+      store,
+    );
+    assert.equal(ok1, false);
+    assert.equal(res1.state.status, 401);
+
+    const res2 = mockRes();
+    const ok2 = allowDevice(
+      {
+        socket: { remoteAddress: '192.168.1.42' },
+        method: 'GET',
+        headers: { accept: 'text/html', host: '[bad' },
+      } as unknown as http.IncomingMessage,
+      res2 as unknown as http.ServerResponse,
+      store,
+    );
+    assert.equal(ok2, false);
+    assert.equal(res2.state.status, 302);
+    assert.equal(res2.state.headers.Location, 'http://localhost:5190/');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

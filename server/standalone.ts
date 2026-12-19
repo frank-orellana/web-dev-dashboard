@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import http from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { extname, resolve, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConsoleApiHandler } from './api.ts';
 import { DeviceStore, getLanUrls } from './devices.ts';
@@ -12,7 +12,7 @@ import { EnvironmentStore } from './store.ts';
 
 const consoleDir = fileURLToPath(new URL('..', import.meta.url));
 const selfScript = fileURLToPath(import.meta.url);
-const distDir = join(consoleDir, 'dist');
+const distDir = resolve(consoleDir, 'dist');
 const defaultRepoRoot = resolve(process.env.CONSOLE_ROOT || fileURLToPath(new URL('../../../..', import.meta.url)));
 const HOST = process.env.CONSOLE_HOST || '0.0.0.0';
 const PORT = Number(process.env.CONSOLE_PORT || process.env.PORT) || 5190;
@@ -35,7 +35,7 @@ let server: http.Server;
 
 const restartSelf = async () => {
   console.log('Restarting f-light developer console...');
-  server.close();
+  await new Promise<void>((done) => server.close(() => done()));
   await manager.dispose();
   const child = spawn(process.execPath, [selfScript], {
     cwd: process.cwd(),
@@ -64,9 +64,16 @@ server = http.createServer(async (req, res) => {
     return;
   }
 
-  const reqPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  let reqPath: string;
+  try {
+    reqPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  } catch {
+    res.statusCode = 400;
+    res.end('Bad request');
+    return;
+  }
   const safePath = resolve(distDir, reqPath.replace(/^\/+/, ''));
-  const filePath = safePath.startsWith(distDir) && existsSync(safePath) && statSync(safePath).isFile()
+  const filePath = (safePath === distDir || safePath.startsWith(distDir + sep)) && existsSync(safePath) && statSync(safePath).isFile()
     ? safePath
     : join(distDir, 'index.html');
 
@@ -78,7 +85,9 @@ server = http.createServer(async (req, res) => {
 
   const ext = extname(filePath);
   res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
-  createReadStream(filePath).pipe(res);
+  createReadStream(filePath)
+    .on('error', () => { if (!res.headersSent) res.statusCode = 500; res.end(); })
+    .pipe(res);
 });
 
 server.listen(PORT, HOST, () => {
