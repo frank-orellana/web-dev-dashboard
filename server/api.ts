@@ -25,22 +25,50 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+const MAX_BODY_BYTES = 512_000;
+
 function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    let raw = '';
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    let done = false;
+    const fail = (err: Error) => {
+      if (done) return;
+      done = true;
+      reject(err);
+    };
     req.on('data', (chunk: Buffer) => {
-      raw += chunk.toString('utf8');
-      if (raw.length > 512_000) reject(new Error('Body too large'));
+      if (done) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      bytes += buf.length;
+      if (bytes > MAX_BODY_BYTES) {
+        req.destroy();
+        fail(new Error('Body too large'));
+        return;
+      }
+      chunks.push(buf);
     });
     req.on('end', () => {
-      if (!raw.trim()) return resolve({});
+      if (done) return;
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw.trim()) {
+        done = true;
+        resolve({});
+        return;
+      }
       try {
-        resolve(JSON.parse(raw) as Record<string, unknown>);
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          fail(new Error('JSON body must be an object'));
+          return;
+        }
+        done = true;
+        resolve(parsed as Record<string, unknown>);
       } catch {
-        reject(new Error('Invalid JSON body'));
+        fail(new Error('Invalid JSON body'));
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
   });
 }
 

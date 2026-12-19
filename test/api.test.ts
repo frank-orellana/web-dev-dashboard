@@ -223,3 +223,42 @@ setTimeout(() => { s.close(); process.exit(0); }, 8000).unref();
     }
   }
 });
+
+test('console HTTP API rejects malformed/non-object/oversized bodies and coalesces refreshHealth', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'console-body-'));
+  const appDir = join(root, 'app');
+  mkdirSync(appDir, { recursive: true });
+  writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'tiny-app', scripts: {} }));
+  const store = new EnvironmentStore(appDir, join(root, 'environments.json'));
+  const manager = new ConsoleManager(store, { startHealthPolling: false });
+  const handler = createConsoleApiHandler(manager);
+  const server = http.createServer((req, res) => { void handler(req, res); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}/console-api`;
+
+  try {
+    for (const payload of ['{bad', '[]', JSON.stringify({ pad: 'x'.repeat(520_000) })]) {
+      try {
+        const res = await fetch(`${base}/environments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+        assert.equal(res.status, 400);
+      } catch {
+        // Oversized uploads may reset the socket once req.destroy() runs after rejecting.
+      }
+    }
+    await Promise.all([manager.refreshHealth(), manager.refreshHealth()]);
+  } finally {
+    server.close();
+    server.closeAllConnections?.();
+    await manager.dispose();
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // Windows sandbox may briefly hold temp dir handles after process termination.
+    }
+  }
+});

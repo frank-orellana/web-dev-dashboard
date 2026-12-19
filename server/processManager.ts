@@ -200,7 +200,8 @@ export class ConsoleManager {
   private logs = new Map<string, LogEntry[]>();
   private listeners = new Set<(event: ConsoleEvent) => void>();
   private healthTimer?: ReturnType<typeof setInterval>;
-  private probing = false;
+  private activeProbe?: Promise<void>;
+  private probeAgain = false;
 
   constructor(store: EnvironmentStore, options?: { startHealthPolling?: boolean }) {
     this.store = store;
@@ -557,8 +558,26 @@ export class ConsoleManager {
   }
 
   async refreshHealth(): Promise<void> {
-    if (this.probing) return;
-    this.probing = true;
+    if (this.activeProbe) {
+      this.probeAgain = true;
+      await this.activeProbe;
+      return;
+    }
+    const run = (async () => {
+      try {
+        do {
+          this.probeAgain = false;
+          await this.runHealthProbe();
+        } while (this.probeAgain);
+      } finally {
+        this.activeProbe = undefined;
+      }
+    })();
+    this.activeProbe = run;
+    await run;
+  }
+
+  private async runHealthProbe(): Promise<void> {
     try {
       const envs = this.store.list();
       const listening = await listListeningPorts([process.pid]);
@@ -702,7 +721,7 @@ export class ConsoleManager {
       await Promise.all(tasks);
       if (changed) this.emitState();
     } finally {
-      this.probing = false;
+      // activeProbe/probeAgain cleared in refreshHealth()
     }
   }
 
