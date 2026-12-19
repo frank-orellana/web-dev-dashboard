@@ -1,0 +1,29 @@
+// Who may use a local tool open to the LAN (geodata, the track builder): this PC, or a device
+// paired with the developer console. The console's cookie is set for the host, not its port, so
+// the browser sends it to the other tools too; they check it against the same list of devices.
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  DEVICE_COOKIE_NAME, DeviceStore, extractBearerToken, isLocalAddress, parseCookie,
+} from './devices.ts';
+
+const CONSOLE_PORT = Number(process.env.CONSOLE_PORT) || 5190;
+const devices = new DeviceStore();
+
+/**
+ * True when the request may go on. Otherwise it is answered here: a page is sent to the developer
+ * console on the same host to pair (then open the tool again), anything else gets a 401.
+ */
+export function allowDevice(req: IncomingMessage, res: ServerResponse, store: DeviceStore = devices): boolean {
+  if (isLocalAddress(req.socket.remoteAddress)) return true;
+  const token = parseCookie(req.headers.cookie, DEVICE_COOKIE_NAME) || extractBearerToken(req.headers.authorization);
+  if (token && store.verifyToken(token)) return true;
+  if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
+    const host = new URL(`http://${req.headers.host ?? 'localhost'}`).hostname;
+    res.writeHead(302, { Location: `http://${host}:${CONSOLE_PORT}/` });
+    res.end();
+  } else {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: `not paired: pair this device in the developer console (port ${CONSOLE_PORT})` }));
+  }
+  return false;
+}
