@@ -214,6 +214,39 @@ export interface NetworkInfo {
   currentDeviceId?: string;
 }
 
+/** HTTPS settings: both files are needed to serve HTTPS. */
+export interface TlsSettings {
+  enabled: boolean;
+  certFile?: string;
+  keyFile?: string;
+}
+
+/** Saved network access settings (access.json). */
+export interface AccessSettings {
+  lan: boolean;
+  tls: TlsSettings;
+}
+
+/** The address and protocol a console runs with. */
+export interface EffectiveAccess {
+  host: string;
+  lanEnabled: boolean;
+  protocol: 'http' | 'https';
+  tls?: { certFile: string; keyFile: string };
+  /** An environment variable sets the address, so the saved setting has no effect. */
+  hostOverridden: boolean;
+  /** An environment variable sets the certificate, so the saved setting has no effect. */
+  tlsOverridden: boolean;
+}
+
+/** What the Devices tab shows: saved settings, what is running, and what a restart would use. */
+export interface AccessView {
+  settings: AccessSettings;
+  running: EffectiveAccess;
+  pending: EffectiveAccess;
+  restartRequired: boolean;
+}
+
 export interface ConsoleStateSnapshot {
   updatedAt: number;
   primaryEnvId: string;

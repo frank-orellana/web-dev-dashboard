@@ -1,4 +1,5 @@
 import type {
+  AccessView,
   ConsoleStateSnapshot,
   CustomServiceDef,
   DeviceSettings,
@@ -73,6 +74,17 @@ export const consoleApi = {
       method: 'PATCH',
       body: JSON.stringify({ lifetimeDays }),
     });
+  },
+
+  getAccess(): Promise<AccessView> {
+    return request('/access');
+  },
+
+  updateAccess(input: {
+    lan?: boolean;
+    tls?: { enabled?: boolean; certFile?: string | null; keyFile?: string | null };
+  }): Promise<AccessView> {
+    return request('/access', { method: 'PATCH', body: JSON.stringify(input) });
   },
 
   setDefaultLifetime(defaultLifetimeDays: number | null): Promise<{ settings: DeviceSettings }> {

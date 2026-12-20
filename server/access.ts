@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createSecureContext } from 'node:tls';
 import { writePrivateFile } from './security.ts';
+import type { AccessSettings, AccessView, EffectiveAccess, TlsSettings } from './types.ts';
 
 /**
  * Network access: which address the console listens on, and whether it serves HTTPS.
@@ -12,27 +13,6 @@ import { writePrivateFile } from './security.ts';
  * Environment variables override the saved settings for a headless run: CONSOLE_HOST sets the
  * address, and CONSOLE_TLS_CERT with CONSOLE_TLS_KEY turn HTTPS on.
  */
-export interface TlsSettings {
-  enabled: boolean;
-  certFile?: string;
-  keyFile?: string;
-}
-
-export interface AccessSettings {
-  lan: boolean;
-  tls: TlsSettings;
-}
-
-export interface EffectiveAccess {
-  host: string;
-  lanEnabled: boolean;
-  protocol: 'http' | 'https';
-  /** The certificate and key the server uses, when HTTPS is on. */
-  tls?: { certFile: string; keyFile: string };
-  hostOverridden: boolean;
-  tlsOverridden: boolean;
-}
-
 export const DEFAULT_ACCESS: AccessSettings = { lan: false, tls: { enabled: false } };
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -104,15 +84,6 @@ function readSettings(filePath: string): AccessSettings {
 /** Reads the protocol a console started now would serve. Used by tools that link to the console. */
 export function savedProtocol(filePath = defaultAccessPath(), env: NodeJS.ProcessEnv = process.env): 'http' | 'https' {
   return resolveAccess(readSettings(filePath), env).protocol;
-}
-
-export interface AccessView {
-  settings: AccessSettings;
-  /** What this console is running with. */
-  running: EffectiveAccess;
-  /** What a restart would use, given the saved settings. */
-  pending: EffectiveAccess;
-  restartRequired: boolean;
 }
 
 /**

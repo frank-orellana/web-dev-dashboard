@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
-import { type AccessController, type EffectiveAccess, resolveAccess } from './access.ts';
+import { type AccessController, resolveAccess } from './access.ts';
 import { PairingLimiter } from './pairingLimit.ts';
 import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
 import { setBaseHeaders } from './security.ts';
@@ -15,7 +15,7 @@ import {
   validateLifetimeDays,
 } from './devices.ts';
 import type { ConsoleManager } from './processManager.ts';
-import type { CustomServiceDef, NetworkInfo, TrustedDeviceInfo } from './types.ts';
+import type { CustomServiceDef, EffectiveAccess, NetworkInfo, TrustedDeviceInfo } from './types.ts';
 
 export interface ConsoleApiOptions {
   devices?: DeviceStore;
