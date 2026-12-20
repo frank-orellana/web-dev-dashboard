@@ -1,36 +1,68 @@
 {
   "name": "web-dev-dashboard",
   "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "packageManager": "pnpm@10.34.10",
   "description": "Local developer dashboard: starts and watches a project's dev, preview and tool servers, shows health and documented package.json scripts (configured by dev-console.json), pairs LAN devices, and manages other local checkouts.",
+  "keywords": [
+    "dashboard",
+    "developer-tools",
+    "dev-server",
+    "scripts",
+    "vite",
+    "monorepo",
+    "lan",
+    "pairing"
+  ],
+  "license": "MIT",
+  "author": "Frank Orellana",
+  "homepage": "https://github.com/frank-orellana/web-dev-dashboard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frank-orellana/web-dev-dashboard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/frank-orellana/web-dev-dashboard/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@10.34.10",
   "bin": {
-    "web-dev-dashboard": "./server/standalone.ts"
+    "web-dev-dashboard": "./lib/server/standalone.js"
   },
   "exports": {
-    "./guard": "./server/guard.ts",
+    "./guard": {
+      "types": "./lib/server/guard.d.ts",
+      "default": "./lib/server/guard.js"
+    },
     "./dev-console.schema.json": "./dev-console.schema.json"
   },
+  "files": [
+    "lib/",
+    "dist/",
+    "dev-console.schema.json",
+    "API.md",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "dev": "vite",
     "build:app": "vite build",
     "build:lib": "tsc -p tsconfig.build.json",
+    "prepack": "tsc -p tsconfig.build.json && vite build",
     "serve": "node server/standalone.ts",
     "build": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "node --test test/*.test.ts"
-  },
-  "dependencies": {
-    "simple-i18n-ts": "^0.2.1",
-    "vue": "^3.5.48"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^6.1.2",
     "qrcode": "^1.5.4",
+    "simple-i18n-ts": "^0.2.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
+    "vue": "^3.5.48",
     "vue-tsc": "^3.4.3"
   }
 }
