@@ -133,11 +133,15 @@ export function probeHttp(urlString: string, timeoutMs = HEALTH_TIMEOUT_MS): Pro
     try {
       const url = new URL(urlString);
       const client = url.protocol === 'https:' ? https : http;
+      // The console's own HTTPS certificate is often self-signed. A probe of this PC's loopback address only checks
+      // that the server answers, so it does not verify the certificate; other HTTPS hosts keep verification.
+      const loopbackTls = url.protocol === 'https:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
       const req = client.get(
         url,
         {
           timeout: timeoutMs,
           headers: { Accept: 'text/html,*/*' },
+          ...(loopbackTls ? { rejectUnauthorized: false } : {}),
         },
         (res) => {
           const statusCode = res.statusCode ?? 0;
