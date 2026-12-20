@@ -7,7 +7,7 @@ import {
   detectPackageManager,
   discoverScripts,
   discoverServices,
-  readGitInfo,
+  GitInfoCache,
   runPrefix,
   type SelfDashboard,
 } from './discovery.ts';
@@ -239,6 +239,7 @@ export class DashboardManager {
   private activeProbe?: Promise<void>;
   private probeAgain = false;
   private readonly self?: SelfDashboard;
+  private readonly gitInfo = new GitInfoCache();
 
   constructor(store: EnvironmentStore, options?: DashboardManagerOptions) {
     this.store = store;
@@ -847,7 +848,7 @@ export class DashboardManager {
         exists,
         builtIn: Boolean(rec.builtIn),
         packageManager: exists ? detectPackageManager(rec.path) : 'pnpm',
-        git: exists ? readGitInfo(rec.path) : undefined,
+        git: exists ? this.gitInfo.get(rec.path) : undefined,
         services,
         scripts,
       };

@@ -232,6 +232,37 @@ export function readGitInfo(dir: string): GitInfo | undefined {
   }
 }
 
+/** How long a folder's git state is reused before git is asked again. */
+export const GIT_INFO_MAX_AGE_MS = 5000;
+
+/**
+ * Reuses each folder's git state for a few seconds. Every state snapshot (each change, each page or
+ * phone that connects, each /state request) reads it, and each read runs git four times and waits for
+ * it, which holds up the whole dashboard on a large repository or on Windows. The branch and the
+ * changed-files mark can lag by up to `maxAgeMs`.
+ */
+export class GitInfoCache {
+  private readonly entries = new Map<string, { at: number; info: GitInfo | undefined }>();
+  private readonly read: (dir: string) => GitInfo | undefined;
+  private readonly maxAgeMs: number;
+  private readonly now: () => number;
+
+  constructor(options: { read?: (dir: string) => GitInfo | undefined; maxAgeMs?: number; now?: () => number } = {}) {
+    this.read = options.read ?? readGitInfo;
+    this.maxAgeMs = options.maxAgeMs ?? GIT_INFO_MAX_AGE_MS;
+    this.now = options.now ?? Date.now;
+  }
+
+  get(dir: string): GitInfo | undefined {
+    const now = this.now();
+    const cached = this.entries.get(dir);
+    if (cached && now - cached.at < this.maxAgeMs) return cached.info;
+    const info = this.read(dir);
+    this.entries.set(dir, { at: now, info });
+    return info;
+  }
+}
+
 export function discoverScripts(dir: string): ScriptInfo[] {
   const pkg = readJson<PkgJson>(join(dir, 'package.json'));
   if (!pkg?.scripts) return [];
