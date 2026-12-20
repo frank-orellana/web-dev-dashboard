@@ -162,31 +162,14 @@ checked against `dev-console.schema.json`, which the package exports.
 | `commandDocs` | A markdown file whose tables pair a purpose with a run command, used to describe scripts the `scripts` key does not cover. |
 | `scripts` | Documentation for each `package.json` script: `summary`, `details`, `category`, `runnable`, `reason`, `params`, `examples`. |
 
-## Protect your own tools with the pairing
-
-A tool you run yourself, such as a dev server opened from a phone or a small API, may listen on the
-whole network. Anyone on that network can then reach it. The `guard` helper lets such a tool accept
-only this PC and the devices paired in the dashboard:
-
-```ts
-import http from 'node:http';
-import { allowDevice } from 'web-dev-dashboard/guard';
-
-const server = http.createServer((req, res) => {
-  if (!allowDevice(req, res)) return;   // a browser is sent to the pairing page; anything else gets 401
-  // ...
-});
-```
-
-`allowDevice` returns `true` for requests it lets through. For the others it answers and returns
-`false`, so the tool only has to stop there. The check reads the same device list as the dashboard,
-so the tool must see the same `CONSOLE_DEVICES` file, and `CONSOLE_PORT` must match the dashboard's
-port when that is not the default.
-
 ## Security
 
 The dashboard is a control panel for your own projects. Anyone who can use it can start the
 servers and scripts it lists, so keep it to devices you own, and to networks you trust.
+
+**Pairing a device trusts it like this PC.** Pair only devices you would let run commands as you. What
+the dashboard defends against is everyone else: devices that are not paired, other websites, and the
+settings of folders you only look at.
 
 **What this PC can do and what a paired device can do**
 
@@ -194,7 +177,8 @@ servers and scripts it lists, so keep it to devices you own, and to networks you
   scripts, logs, and device list. It can start and stop services and run `package.json` scripts.
 - Only this PC can add or remove folders, add a custom service command, pair devices, rename,
   revoke or change the lifetime of a device, change network access, and restart or stop the console.
-  Other devices get `403 host_only` for these, and the controls are hidden from them.
+  Other devices get `403 host_only` for these, and the controls are hidden from them. This keeps
+  decisions about trust on this PC; it is not a sandbox for paired devices.
 
 **Shell-level control.** The dashboard runs commands through a shell as the user who started it, with
 that user's files and permissions. A registered folder runs whatever its `package.json` scripts and
@@ -202,12 +186,11 @@ that user's files and permissions. A registered folder runs whatever its `packag
 
 - Registering a folder means trusting its code. Its `package.json` scripts and any `dev-console.json`
   custom service command run as you when you start them, from this PC or from a paired device.
-- A paired device can therefore cause any command already set up in a registered folder to run. It
-  cannot add a new command: only this PC can add folders and custom service commands.
-- Script arguments sent from a device are checked before they reach the shell. Arguments that contain
-  shell operators or quoting (`;`, `&`, `|`, `<`, `>`, backticks, `$(`, quotes and similar) are
-  refused with `400`, so an argument cannot chain another command. Flags that the script itself
-  understands are still passed through.
+- A paired device can start any command set up in a registered folder, and pass arguments to its
+  scripts. Arguments that contain shell operators or quoting (`;`, `&`, `|`, `<`, `>`, backticks,
+  `$(`, quotes and similar) are refused with `400`, so an argument cannot chain another command. Flags
+  are passed through, and many tools have flags that delete or write files or load code, so a paired
+  device can do what you can do.
 - Logs and the state the console shows include the command lines and the output of your servers. If a
   script prints a secret, paired devices can read it.
 
@@ -221,7 +204,11 @@ Policy for the UI.
 
 **Pairing.** A pairing code is six digits, works once, and expires after five minutes. After five
 failed attempts from one address, or thirty in total within ten minutes, pairing is refused for ten
-minutes. Device secrets are stored only as SHA-256 hashes.
+minutes. Device secrets are stored only as SHA-256 hashes. Revoking a device also closes its open
+connections.
+
+**Folders you only look at.** To show a folder's branch and changes, the dashboard runs `git` with the
+folder's own fsmonitor, hooks and filters turned off. Edits inside submodules are not shown.
 
 **Proxies and tunnels.** The console treats a request as coming from this PC when the connection comes
 from this PC and the request names a local host. A proxy or tunnel on this PC that forwards outside
@@ -245,7 +232,8 @@ const server = http.createServer((req, res) => {
 ```
 
 `allowDevice` returns `true` for requests it lets through. For the others it answers and returns
-`false`, so the tool only has to stop there. The check reads the same device list as the dashboard,
+`false`, so the tool only has to stop there. A request that a browser sends for a page on another host
+gets `403`, even from this PC or a paired device; pages on the same host may use any port. The check reads the same device list as the dashboard,
 so the tool must see the same `CONSOLE_DEVICES` file, and `CONSOLE_PORT` must match the dashboard's
 port when that is not the default.
 
@@ -255,7 +243,7 @@ port when that is not the default.
 |---|---|---|
 | `CONSOLE_PORT` | `5190` | Port of the dashboard. |
 | `CONSOLE_HOST` | `127.0.0.1` | Address the standalone server listens on. Set it to override the network access setting; `0.0.0.0` listens on every interface. |
-| `CONSOLE_TLS_CERT`, `CONSOLE_TLS_KEY` | not set | Certificate and private key (PEM) that turn on HTTPS. Both are needed. They override the HTTPS settings in the Devices tab. |
+| `CONSOLE_TLS_CERT`, `CONSOLE_TLS_KEY` | not set | Certificate and private key (PEM) that turn on HTTPS. Both are needed: the console does not start with only one. They override the HTTPS settings in the Devices tab. |
 | `CONSOLE_ACCESS` | `~/.web-dev-dashboard/access.json` | Saved network access settings (the Devices tab). |
 | `CONSOLE_ROOT` | the working folder | The project the dashboard manages. |
 | `CONSOLE_ENVIRONMENTS` | `~/.web-dev-dashboard/environments.json` | Registered checkouts. |

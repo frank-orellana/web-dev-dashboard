@@ -67,6 +67,9 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
 - **Self-management:** when the managed folder is this package, discovery replaces the generic
   dev/start/preview services with one `console` service (state `self`). Check changes to it with
   `test/self-console.test.ts`, and with `pnpm serve` and `pnpm dev` on a spare port.
+- **Threat model:** a paired device is trusted like the host PC. The threats are what someone can do
+  without that trust: unpaired devices, other websites, and folders that are only being looked at. What
+  a paired device can already do is not a vulnerability.
 - **Security surface:** the console listens on `127.0.0.1` by default. Network access (LAN) and HTTPS
   are switched on from the Devices tab, which saves `access.json`; `CONSOLE_HOST` overrides it.
   Review `api.ts` (`isHostOnlyRoute`, the auth checks, the request guard) and `requestGuard.ts`

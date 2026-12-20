@@ -44,7 +44,7 @@ Trusted devices are stored in `CONSOLE_DEVICES` (default `~/.web-dev-dashboard/d
 | `POST /console-api/devices/pair` | `{ "code": "123456" }` or `{ "token": "<raw-token>" }`, plus optional `name` | Pairs the calling device. See Authentication. |
 | `PATCH /console-api/devices/:id` | `{ "name": "Lando's phone" }` and/or `{ "lifetimeDays": 30 }` or `{ "lifetimeDays": null }` | **Host only.** Renames the device and/or sets its lifetime from now. `lifetimeDays` is a whole number from 1 to 3650, or `null` for never. Returns `{ device, devices }`. Both fields are checked before anything is written, so an invalid `lifetimeDays` leaves the name unchanged. An empty body returns `400`. |
 | `PATCH /console-api/devices/settings` | `{ "defaultLifetimeDays": 7 }` or `{ "defaultLifetimeDays": null }` | **Host only.** Sets the lifetime given to devices paired from now on. Existing devices keep their own expiry. Returns `{ settings }`. A missing key or an out-of-range value returns `400`. |
-| `DELETE /console-api/devices/:id` | — | **Host only.** Revokes the device immediately. Returns `{ devices }`. |
+| `DELETE /console-api/devices/:id` | — | **Host only.** Revokes the device immediately and closes its event streams. Returns `{ devices }`. |
 
 Default lifetime: 7 days. Devices in a file written before lifetimes existed have no expiry and stay trusted. A missing or invalid `defaultLifetimeDays` in the file falls back to 7.
 
