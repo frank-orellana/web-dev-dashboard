@@ -1,6 +1,7 @@
 import type {
   ConsoleStateSnapshot,
   CustomServiceDef,
+  DeviceSettings,
   LogEntry,
   NetworkInfo,
   PairingChallenge,
@@ -48,8 +49,37 @@ export const consoleApi = {
     devices: TrustedDeviceInfo[];
     challenges: PairingChallenge[];
     network: NetworkInfo;
+    settings: DeviceSettings;
   }> {
     return request('/devices');
+  },
+
+  renameDevice(
+    deviceId: string,
+    name: string,
+  ): Promise<{ device: TrustedDeviceInfo; devices: TrustedDeviceInfo[] }> {
+    return request(`/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  /** Sets the lifetime from now. Null: the device never expires. */
+  setDeviceLifetime(
+    deviceId: string,
+    lifetimeDays: number | null,
+  ): Promise<{ device: TrustedDeviceInfo; devices: TrustedDeviceInfo[] }> {
+    return request(`/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ lifetimeDays }),
+    });
+  },
+
+  setDefaultLifetime(defaultLifetimeDays: number | null): Promise<{ settings: DeviceSettings }> {
+    return request('/devices/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ defaultLifetimeDays }),
+    });
   },
 
   createPairingChallenge(label?: string): Promise<{

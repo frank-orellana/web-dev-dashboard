@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import QRCode from 'qrcode';
 import type { NetworkInfo, PairingChallenge, TrustedDeviceInfo } from '../../server/types.ts';
 import { consoleApi } from '../api.ts';
@@ -9,7 +9,13 @@ const emit = defineEmits<{
   notice: [kind: 'ok' | 'bad', message: string];
 }>();
 
+/** While a pairing code is on screen, the device list refreshes this often, so a phone that just paired shows up. */
+const AUTO_REFRESH_MS = 30_000;
+/** Lifetimes offered in the menus, in days. Null means the device never expires. */
+const LIFETIME_CHOICES: (number | null)[] = [1, 7, 30, 90, 365, null];
+
 const devices = ref<TrustedDeviceInfo[]>([]);
+const defaultLifetime = ref<number | null>(7);
 const activeChallenge = ref<PairingChallenge | null>(null);
 const network = ref<NetworkInfo | null>(null);
 const label = ref('');
@@ -17,6 +23,14 @@ const generating = ref(false);
 const copiedKey = ref('');
 const selectedLan = ref('');
 const qrSrc = ref('');
+const lastUpdated = ref<number | null>(null);
+const refreshing = ref(false);
+const editingId = ref('');
+const editName = ref('');
+
+/** Bumped when a pairing code is created. A list fetched before that must not drop the new code. */
+let challengeVersion = 0;
+let refreshTimer: ReturnType<typeof setInterval> | undefined;
 
 /** The LAN address the pairing link uses: the one picked for the QR code, else the first found. */
 const pairBase = computed(() => {
@@ -36,6 +50,13 @@ const directPairUrl = computed(() => {
   return `${pairBase.value}/?pair=${encodeURIComponent(activeChallenge.value.token)}`;
 });
 
+/** The default lifetime menu, with the current value added if it is not one of the usual choices. */
+const defaultChoices = computed<(number | null)[]>(() => {
+  const list = [...LIFETIME_CHOICES];
+  if (!list.includes(defaultLifetime.value)) list.splice(list.length - 1, 0, defaultLifetime.value);
+  return list;
+});
+
 watch(
   directPairUrl,
   async (url) => {
@@ -53,16 +74,48 @@ watch(
   { immediate: true },
 );
 
+// Refresh the list on a timer only while a pairing code is shown. The timer stops when the code is gone.
+watch(
+  () => activeChallenge.value?.token,
+  (token) => {
+    stopAutoRefresh();
+    if (token) refreshTimer = setInterval(() => void load(), AUTO_REFRESH_MS);
+  },
+);
+
+function stopAutoRefresh() {
+  if (refreshTimer !== undefined) clearInterval(refreshTimer);
+  refreshTimer = undefined;
+}
+
 async function load() {
+  const version = challengeVersion;
   try {
     const res = await consoleApi.getDevices();
     devices.value = res.devices;
     network.value = res.network;
-    if (res.challenges.length) {
-      activeChallenge.value = res.challenges[res.challenges.length - 1];
+    defaultLifetime.value = res.settings.defaultLifetimeDays;
+    if (version === challengeVersion) {
+      // The server lists only codes that are still valid. Drop the one on screen once it is gone.
+      const current = activeChallenge.value;
+      if (current) {
+        activeChallenge.value = res.challenges.find((c) => c.token === current.token) ?? null;
+      } else if (res.challenges.length) {
+        activeChallenge.value = res.challenges[res.challenges.length - 1];
+      }
     }
+    lastUpdated.value = Date.now();
   } catch (err) {
     emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function refreshNow() {
+  refreshing.value = true;
+  try {
+    await load();
+  } finally {
+    refreshing.value = false;
   }
 }
 
@@ -70,6 +123,7 @@ async function generate() {
   generating.value = true;
   try {
     const res = await consoleApi.createPairingChallenge(label.value.trim() || undefined);
+    challengeVersion++;
     activeChallenge.value = res.challenge;
     network.value = res.network;
     label.value = '';
@@ -91,6 +145,76 @@ async function revoke(dev: TrustedDeviceInfo) {
   }
 }
 
+function startRename(dev: TrustedDeviceInfo) {
+  editingId.value = dev.id;
+  editName.value = dev.name;
+}
+
+function cancelRename() {
+  editingId.value = '';
+  editName.value = '';
+}
+
+async function saveRename(dev: TrustedDeviceInfo) {
+  const name = editName.value.trim();
+  if (!name || name === dev.name) {
+    cancelRename();
+    return;
+  }
+  try {
+    const res = await consoleApi.renameDevice(dev.id, name);
+    devices.value = res.devices;
+    cancelRename();
+    emit('notice', 'ok', t.devices.renamedOk(res.device.name));
+  } catch (err) {
+    emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function choiceValue(days: number | null): string {
+  return days === null ? 'never' : String(days);
+}
+
+function parseChoice(value: string): number | null {
+  return value === 'never' ? null : Number(value);
+}
+
+function choiceLabel(days: number | null): string {
+  return days === null ? t.devices.neverExpires : t.devices.daysOption(days);
+}
+
+async function changeLifetime(dev: TrustedDeviceInfo, event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const value = parseChoice(select.value);
+  // Show the menu's placeholder again: the lifetime is set, not selected.
+  select.value = '';
+  try {
+    const res = await consoleApi.setDeviceLifetime(dev.id, value);
+    devices.value = res.devices;
+    emit('notice', 'ok', t.devices.lifetimeUpdated(dev.name));
+  } catch (err) {
+    emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function changeDefault(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  try {
+    const res = await consoleApi.setDefaultLifetime(parseChoice(select.value));
+    defaultLifetime.value = res.settings.defaultLifetimeDays;
+    emit('notice', 'ok', t.devices.defaultSaved);
+  } catch (err) {
+    select.value = choiceValue(defaultLifetime.value);
+    emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function lifetimeStatus(dev: TrustedDeviceInfo): string {
+  if (dev.expired) return t.devices.expired;
+  if (dev.expiresAt === null) return t.devices.neverExpires;
+  return t.devices.expiresOn(formatDate(dev.expiresAt));
+}
+
 async function copyText(key: string, value: string) {
   try {
     await navigator.clipboard.writeText(value);
@@ -107,8 +231,16 @@ function formatDate(ts: number): string {
   return new Date(ts).toLocaleString();
 }
 
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString();
+}
+
 onMounted(() => {
   void load();
+});
+
+onUnmounted(() => {
+  stopAutoRefresh();
 });
 </script>
 
@@ -185,8 +317,31 @@ onMounted(() => {
       </div>
     </form>
 
+    <div class="card">
+      <h3>{{ t.devices.defaultTitle }}</h3>
+      <p class="small muted">{{ t.devices.defaultLede }}</p>
+      <label class="field small" style="max-width: 320px">
+        {{ t.devices.lifetimeLabel }}
+        <select :value="choiceValue(defaultLifetime)" @change="changeDefault">
+          <option v-for="days in defaultChoices" :key="choiceValue(days)" :value="choiceValue(days)">
+            {{ choiceLabel(days) }}
+          </option>
+        </select>
+      </label>
+    </div>
+
     <div class="stack" style="gap: 10px">
-      <h4>{{ t.devices.registeredTitle }}</h4>
+      <div class="spread">
+        <h4>{{ t.devices.registeredTitle }}</h4>
+        <div class="row">
+          <span v-if="lastUpdated !== null" class="small faint">
+            {{ t.devices.updatedAt(formatTime(lastUpdated)) }}
+          </span>
+          <button class="sm" type="button" :disabled="refreshing" @click="refreshNow">
+            {{ refreshing ? t.devices.refreshing : t.devices.refresh }}
+          </button>
+        </div>
+      </div>
       <div v-if="!devices.length" class="card">
         <p class="muted small">{{ t.devices.empty }}</p>
       </div>
@@ -194,7 +349,7 @@ onMounted(() => {
         <article v-for="dev in devices" :key="dev.id" class="card">
           <div class="spread">
             <div class="row">
-              <h3>{{ dev.name }}</h3>
+              <h3 v-if="editingId !== dev.id">{{ dev.name }}</h3>
               <span
                 v-if="network?.currentDeviceId === dev.id"
                 class="pill accent"
@@ -203,16 +358,57 @@ onMounted(() => {
                 {{ t.devices.thisDevice }}
               </span>
             </div>
-            <button class="danger sm" type="button" :title="t.tips.devRevoke" @click="revoke(dev)">
-              {{ t.devices.revoke }}
-            </button>
+            <div class="row">
+              <button
+                v-if="editingId !== dev.id"
+                class="sm"
+                type="button"
+                @click="startRename(dev)"
+              >
+                {{ t.devices.rename }}
+              </button>
+              <button class="danger sm" type="button" :title="t.tips.devRevoke" @click="revoke(dev)">
+                {{ t.devices.revoke }}
+              </button>
+            </div>
           </div>
-          <div class="stack small muted" style="gap: 3px">
+
+          <form
+            v-if="editingId === dev.id"
+            class="row"
+            style="margin-top: 8px; align-items: flex-end"
+            @submit.prevent="saveRename(dev)"
+          >
+            <label class="field grow" style="max-width: 320px">
+              {{ t.devices.renameLabel }}
+              <input v-model="editName" type="text" maxlength="60" />
+            </label>
+            <button class="primary sm" type="submit" :disabled="!editName.trim()">
+              {{ t.devices.save }}
+            </button>
+            <button class="sm" type="button" @click="cancelRename">{{ t.devices.cancel }}</button>
+          </form>
+
+          <div class="stack small muted" style="gap: 3px; margin-top: 8px">
             <span>{{ t.devices.pairedAt(formatDate(dev.createdAt)) }}</span>
             <span>{{ t.devices.lastSeen(formatDate(dev.lastSeenAt)) }}</span>
+            <span :style="dev.expired ? 'color: var(--warn)' : undefined">{{ lifetimeStatus(dev) }}</span>
             <span v-if="dev.userAgent" class="faint" style="word-break: break-word">
               {{ dev.userAgent }}
             </span>
+          </div>
+
+          <div class="row" style="margin-top: 8px">
+            <select
+              class="sm"
+              :aria-label="t.devices.lifetimeLabel"
+              @change="changeLifetime(dev, $event)"
+            >
+              <option value="">{{ t.devices.setLifetime }}</option>
+              <option v-for="days in LIFETIME_CHOICES" :key="choiceValue(days)" :value="choiceValue(days)">
+                {{ choiceLabel(days) }}
+              </option>
+            </select>
           </div>
         </article>
       </div>
