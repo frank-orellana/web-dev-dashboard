@@ -11,5 +11,5 @@
     "isolatedModules": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "server/types.ts", "../../web/src/shims.d.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "src/shims.d.ts", "server/types.ts"]
 }

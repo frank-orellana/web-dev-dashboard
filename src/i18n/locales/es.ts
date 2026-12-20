@@ -161,7 +161,7 @@ export const es: ConsoleMessages = {
     scriptsCount: (n: number) => `${n} scripts`,
     addTitle: 'Registrar Otro Entorno',
     nameLabel: 'Nombre visible (opcional)',
-    namePlaceholder: 'ej. copia de f-light u otra app',
+    namePlaceholder: 'ej. una segunda copia o otra app',
     pathLabel: 'Ruta de la carpeta en este equipo',
     pathPlaceholder: 'ej. C:\\dev\\mi-otra-app',
     customCmdLabel: 'Comando de inicio personalizado (opcional)',

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
@@ -6,14 +7,16 @@ import { DeviceStore } from './server/devices.ts';
 import { ConsoleManager } from './server/processManager.ts';
 import { EnvironmentStore } from './server/store.ts';
 
-const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
+const consoleRoot = fileURLToPath(new URL('.', import.meta.url));
+// The workspace the console manages: CONSOLE_ROOT, or the folder it was started from.
+const repoRoot = resolve(process.env.CONSOLE_ROOT || process.cwd());
 const consolePort = Number(process.env.CONSOLE_PORT) || 5190;
 
 const consoleApiPlugin = (): Plugin => ({
   name: 'console-api',
   apply: 'serve',
   configureServer(server) {
-    const store = new EnvironmentStore(process.env.CONSOLE_ROOT || repoRoot);
+    const store = new EnvironmentStore(repoRoot);
     const devices = new DeviceStore();
     const manager = new ConsoleManager(store);
     const handler = createConsoleApiHandler(manager, {
@@ -42,6 +45,7 @@ const consoleApiPlugin = (): Plugin => ({
 });
 
 export default defineConfig({
+  root: consoleRoot,
   plugins: [vue(), consoleApiPlugin()],
   server: {
     host: true,

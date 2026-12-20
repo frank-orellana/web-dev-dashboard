@@ -13,7 +13,8 @@ import { EnvironmentStore } from './store.ts';
 const consoleDir = fileURLToPath(new URL('..', import.meta.url));
 const selfScript = fileURLToPath(import.meta.url);
 const distDir = resolve(consoleDir, 'dist');
-const defaultRepoRoot = resolve(process.env.CONSOLE_ROOT || fileURLToPath(new URL('../../../..', import.meta.url)));
+// The workspace the console manages: CONSOLE_ROOT, or the folder it was started from.
+const defaultRepoRoot = resolve(process.env.CONSOLE_ROOT || process.cwd());
 const HOST = process.env.CONSOLE_HOST || '0.0.0.0';
 const PORT = Number(process.env.CONSOLE_PORT || process.env.PORT) || 5190;
 
@@ -34,7 +35,7 @@ const manager = new ConsoleManager(store);
 let server: http.Server;
 
 const restartSelf = async () => {
-  console.log('Restarting f-light developer console...');
+  console.log('Restarting the developer console...');
   await new Promise<void>((done) => server.close(() => done()));
   await manager.dispose();
   const child = spawn(process.execPath, [selfScript], {
@@ -60,7 +61,7 @@ server = http.createServer(async (req, res) => {
   if (!existsSync(distDir)) {
     res.statusCode = 503;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.end('Console UI is not built yet. Run "pnpm --filter console build:app" first, or use "pnpm --filter console dev".\n');
+    res.end('Console UI is not built yet. Run the "build:app" script of web-dev-dashboard first, or use its "dev" script.\n');
     return;
   }
 
@@ -91,7 +92,7 @@ server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`f-light developer console listening at http://localhost:${PORT}`);
+  console.log(`Developer console listening at http://localhost:${PORT}`);
   for (const url of getLanUrls(PORT)) {
     console.log(`LAN (trusted devices): ${url}`);
   }

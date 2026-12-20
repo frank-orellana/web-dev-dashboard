@@ -1,5 +1,5 @@
-// Who may use a local tool open to the LAN (geodata, the track builder): this PC, or a device
-// paired with the developer console. The console's cookie is set for the host, not its port, so
+// Who may use a local tool open to the LAN (a dev server or API that other devices reach): this PC,
+// or a device paired with the developer console. Tools import it as `web-dev-dashboard/guard`. The console's cookie is set for the host, not its port, so
 // the browser sends it to the other tools too; they check it against the same list of devices.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {

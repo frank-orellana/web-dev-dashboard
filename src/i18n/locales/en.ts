@@ -159,7 +159,7 @@ export const en = {
     scriptsCount: (n: number) => `${n} scripts`,
     addTitle: 'Register Another Environment',
     nameLabel: 'Display name (optional)',
-    namePlaceholder: 'e.g. f-light worktree or another app',
+    namePlaceholder: 'e.g. a second checkout or another app',
     pathLabel: 'Folder path on this computer',
     pathPlaceholder: 'e.g. C:\\dev\\my-other-app',
     customCmdLabel: 'Custom start command (optional)',

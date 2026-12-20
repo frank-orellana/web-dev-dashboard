@@ -4,7 +4,7 @@ import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { PairingChallenge, TrustedDeviceInfo } from './types.ts';
 
-export const DEVICE_COOKIE_NAME = 'f_light_console_device';
+export const DEVICE_COOKIE_NAME = 'web_dev_dashboard_device';
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 
 interface StoredDevice extends TrustedDeviceInfo {
@@ -17,10 +17,10 @@ interface StoredDevicesFile {
 }
 
 export function defaultDevicesPath(): string {
-  if (process.env.F_LIGHT_CONSOLE_DEVICES) {
-    return resolve(process.env.F_LIGHT_CONSOLE_DEVICES);
+  if (process.env.CONSOLE_DEVICES) {
+    return resolve(process.env.CONSOLE_DEVICES);
   }
-  return join(homedir(), '.f-light-console', 'devices.json');
+  return join(homedir(), '.web-dev-dashboard', 'devices.json');
 }
 
 export function hashToken(token: string): string {

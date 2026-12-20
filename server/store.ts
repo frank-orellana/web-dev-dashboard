@@ -10,10 +10,10 @@ interface StoredConfig {
 }
 
 export function defaultConfigPath(): string {
-  if (process.env.F_LIGHT_CONSOLE_CONFIG) {
-    return resolve(process.env.F_LIGHT_CONSOLE_CONFIG);
+  if (process.env.CONSOLE_ENVIRONMENTS) {
+    return resolve(process.env.CONSOLE_ENVIRONMENTS);
   }
-  return join(homedir(), '.f-light-console', 'environments.json');
+  return join(homedir(), '.web-dev-dashboard', 'environments.json');
 }
 
 function slugify(value: string): string {
