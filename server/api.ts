@@ -23,6 +23,21 @@ export interface ConsoleApiOptions {
   getRemoteAddress?: (req: IncomingMessage) => string | undefined;
 }
 
+/**
+ * Actions that decide what the console trusts or runs: pairing and device management, registered
+ * folders and their custom commands, and the console process itself. A paired device can use the
+ * dashboard (services, scripts, logs) but cannot grant access, change it, or add commands.
+ */
+function isHostOnlyRoute(method: string, path: string): boolean {
+  if (method === 'POST' && path === '/devices/challenge') return true;
+  if (method === 'PATCH' && path === '/devices/settings') return true;
+  if ((method === 'PATCH' || method === 'DELETE') && /^\/devices\/[^/]+$/.test(path)) return true;
+  if (method === 'POST' && path === '/environments') return true;
+  if ((method === 'PATCH' || method === 'DELETE') && /^\/environments\/[^/]+$/.test(path)) return true;
+  if (method === 'POST' && (path === '/console/restart' || path === '/console/stop')) return true;
+  return false;
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -199,6 +214,14 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
       // Gate all remaining endpoints for non-localhost clients.
       if (!auth.ok) {
         sendJson(res, 401, { error: 'untrusted_device', pairingRequired: true });
+        return true;
+      }
+
+      if (!auth.isLocal && isHostOnlyRoute(method, path)) {
+        sendJson(res, 403, {
+          error: 'host_only',
+          message: 'This action is available only on the computer that runs the console.',
+        });
         return true;
       }
 
@@ -384,7 +407,10 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
       if (method === 'GET' && path === '/devices') {
         sendJson(res, 200, {
           devices: devices.list(),
-          challenges: devices.listActiveChallenges(),
+          // Codes and one-time tokens are shown to the host only. A paired device sees that a code is pending.
+          challenges: auth.isLocal
+            ? devices.listActiveChallenges()
+            : devices.listActiveChallenges().map(({ label, expiresAt }) => ({ label, expiresAt })),
           network: buildNetworkInfo(req, auth),
           settings: { defaultLifetimeDays: devices.defaultLifetimeDays() },
         });
