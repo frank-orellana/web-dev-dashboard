@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.34.10",
   "description": "Local developer dashboard: starts and watches a project's dev, preview and tool servers, shows health and documented package.json scripts (configured by dev-console.json), pairs LAN devices, and manages other local checkouts.",
   "bin": {
     "web-dev-dashboard": "./server/standalone.ts"
