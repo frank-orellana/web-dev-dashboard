@@ -49,6 +49,26 @@ const HEALTH_TIMEOUT_MS = 1200;
 const ANSI_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 const LOCAL_URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1):\d{2,5}(?:\/[^\s)\]"']*)?/i;
 
+/**
+ * Script arguments are appended to a shell command, so anything that starts a second command or
+ * expands a variable in the shell is refused. Quotes are refused too, since they can be used to
+ * hide one of those characters.
+ */
+const UNSAFE_ARG_CHARS = /[;&|<>`$(){}%^"'\r\n]/;
+export const MAX_SCRIPT_ARGS_LENGTH = 500;
+
+export function checkScriptArgs(args: string | undefined): string | undefined {
+  const trimmed = args?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > MAX_SCRIPT_ARGS_LENGTH) {
+    throw new Error(`Script arguments may be at most ${MAX_SCRIPT_ARGS_LENGTH} characters`);
+  }
+  if (UNSAFE_ARG_CHARS.test(trimmed)) {
+    throw new Error('Script arguments may not contain ; & | < > ` $ ( ) { } % ^ quotes or line breaks');
+  }
+  return trimmed;
+}
+
 export function stripAnsi(text: string): string {
   return text.replace(ANSI_RE, '');
 }
@@ -509,7 +529,7 @@ export class ConsoleManager {
     }
 
     const pm = detectPackageManager(env.path);
-    const trimmedArgs = extraArgs?.trim();
+    const trimmedArgs = checkScriptArgs(extraArgs);
     const baseCmd = runPrefix(pm, scriptName);
     const fullCmd = trimmedArgs
       ? pm === 'npm'
