@@ -80,7 +80,9 @@ export type ScriptCategory =
 export type ScriptSkipReason =
   | 'gitPush'
   | 'interactiveSetup'
-  | 'longRunningServer';
+  | 'longRunningServer'
+  | 'publish'
+  | 'interactive';
 
 export interface ScriptRunState {
   status: 'idle' | 'running' | 'passed' | 'failed' | 'stopped';
@@ -139,6 +141,8 @@ export interface ScriptInfo {
   description: string;
   details?: string;
   category: ScriptCategory;
+  /** The program the command runs, when the console recognizes it (e.g. "vite"). */
+  tool?: string;
   runnable: boolean;
   reason?: ScriptSkipReason;
   reasonText?: string;

@@ -116,6 +116,7 @@ function applyExample(scriptName: string, example: string) {
             <span class="pill" :title="t.tips.cmdCategory">
               {{ t.commands.categories[script.category] }}
             </span>
+            <span v-if="script.tool" class="pill mono" :title="t.tips.cmdTool">{{ script.tool }}</span>
 
             <span
               v-if="!script.runnable"

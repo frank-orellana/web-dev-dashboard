@@ -89,7 +89,8 @@ test('discoverScripts reads only the commandDocs file that dev-console.json name
   });
   try {
     const [models] = discoverScripts(withoutDocs.dir);
-    assert.equal(models.description, 'Runs `node build.mjs`.', 'docs/ is not read unless the manifest names it');
+    assert.notEqual(models.description, 'Rebuild the models', 'docs/ is not read unless the manifest names it');
+    assert.equal(models.description, 'Runs build.mjs with Node.js.', 'the command itself describes the script');
   } finally {
     withoutDocs.cleanup();
   }

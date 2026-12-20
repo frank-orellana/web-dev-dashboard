@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { recognizeCommand } from './recognize.ts';
 import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
   CustomServiceDef,
@@ -99,42 +100,45 @@ const GENERIC_SCRIPT_DOCS: Record<string, string> = {
   check: 'Run project verification checks.',
 };
 
+/** Only own keys count, so a script named like an Object.prototype member gets no generic text. */
+function genericDocFor(name: string): string | undefined {
+  return Object.hasOwn(GENERIC_SCRIPT_DOCS, name) ? GENERIC_SCRIPT_DOCS[name] : undefined;
+}
+
 export function classifyScript(
   name: string,
   command: string,
   docMap: Map<string, string>,
   manifestDoc?: ManifestScriptDoc,
 ): ScriptInfo {
+  // What the command itself runs, when it is a known program (see recognize.ts).
+  const recognized = recognizeCommand(command);
+  const recognizedText = recognized ? `${recognized.summary}.` : undefined;
   const description =
-    manifestDoc?.summary ?? docMap.get(name) ?? GENERIC_SCRIPT_DOCS[name] ?? `Runs \`${command}\`.`;
+    manifestDoc?.summary ?? docMap.get(name) ?? recognizedText ?? genericDocFor(name) ?? `Runs \`${command}\`.`;
 
   // Guesses for scripts the manifest does not document; a `category` in dev-console.json always wins.
   let category: ScriptCategory = manifestDoc?.category ?? 'other';
   if (!manifestDoc?.category) {
-    if (/^(dev|preview|start)$/.test(name)) category = 'app';
+    if (/^(dev|preview|start|serve)$/.test(name)) category = 'app';
     else if (/^(check|test|build|lint|typecheck|.*:smoke)$/.test(name)) category = 'quality';
     else if (/^(ship|release|deploy)$/.test(name)) category = 'release';
+    else if (recognized?.category) category = recognized.category;
   }
 
-  let runnable = manifestDoc?.runnable ?? true;
-  let reason: ScriptSkipReason | undefined;
-  let reasonText = manifestDoc?.reason;
+  // The command says more than the name: `release: npm publish` is a publish, not a git push. The
+  // name rules cover scripts whose command is not recognized. The manifest overrides both.
+  let nameReason: ScriptSkipReason | undefined;
+  if (name === 'ship' || name === 'release' || name === 'deploy') nameReason = 'gitPush';
+  else if (name === 'bootstrap') nameReason = 'interactiveSetup';
+  else if (/^(dev|preview|start|serve)$/.test(name)) nameReason = 'longRunningServer';
 
-  if (manifestDoc?.runnable === undefined) {
-    if (name === 'ship' || name === 'release' || name === 'deploy') {
-      runnable = false;
-      reason = 'gitPush';
-    } else if (name === 'bootstrap') {
-      runnable = false;
-      reason = 'interactiveSetup';
-    } else if (name === 'dev' || name === 'preview' || name === 'start') {
-      runnable = false;
-      reason = 'longRunningServer';
-    }
-  }
+  const reason = manifestDoc?.runnable === undefined ? (recognized?.skip ?? nameReason) : undefined;
+  const runnable = manifestDoc?.runnable ?? (reason === undefined);
 
   const supportsArgs =
-    manifestDoc?.supportsArgs ?? Boolean(manifestDoc?.params?.length || manifestDoc?.examples?.length);
+    manifestDoc?.supportsArgs ??
+    (Boolean(manifestDoc?.params?.length || manifestDoc?.examples?.length) || Boolean(recognized?.acceptsArgs));
 
   return {
     name,
@@ -142,9 +146,10 @@ export function classifyScript(
     description,
     details: manifestDoc?.details,
     category,
+    tool: recognized?.tool,
     runnable,
     reason,
-    reasonText,
+    reasonText: manifestDoc?.reason,
     supportsArgs,
     params: manifestDoc?.params,
     examples: manifestDoc?.examples,
