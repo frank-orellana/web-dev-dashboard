@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -197,6 +197,22 @@ test('over HTTPS the console serves its API, sets Secure on the device cookie, a
   } finally {
     await manager.dispose();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('half-configured HTTPS is reported, so the console does not start over plain HTTP', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'console-access-half-'));
+  try {
+    const file = join(dir, 'access.json');
+    assert.equal(new AccessController(file, {}).problem(), undefined);
+    assert.equal(new AccessController(file, { CONSOLE_TLS_CERT: 'c', CONSOLE_TLS_KEY: 'k' }).problem(), undefined);
+    assert.match(new AccessController(file, { CONSOLE_TLS_CERT: 'c' }).problem() ?? '', /both CONSOLE_TLS_CERT and CONSOLE_TLS_KEY/);
+    assert.match(new AccessController(file, { CONSOLE_TLS_KEY: 'k' }).problem() ?? '', /both CONSOLE_TLS_CERT and CONSOLE_TLS_KEY/);
+
+    writeFileSync(file, JSON.stringify({ lan: true, tls: { enabled: true, certFile: join(dir, 'c.pem') } }));
+    assert.match(new AccessController(file, {}).problem() ?? '', /is missing/);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

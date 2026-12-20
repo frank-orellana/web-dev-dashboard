@@ -63,6 +63,22 @@ export function resolveAccess(settings: AccessSettings, env: NodeJS.ProcessEnv):
   };
 }
 
+/**
+ * Why HTTPS is only half set up, if it is. A console must not start then: serving plain HTTP instead would
+ * send over the network what HTTPS was meant to protect.
+ */
+function incompleteTls(settings: AccessSettings, env: NodeJS.ProcessEnv): string | undefined {
+  if (env.CONSOLE_TLS_CERT || env.CONSOLE_TLS_KEY) {
+    return env.CONSOLE_TLS_CERT && env.CONSOLE_TLS_KEY
+      ? undefined
+      : 'Set both CONSOLE_TLS_CERT and CONSOLE_TLS_KEY, or neither';
+  }
+  if (settings.tls.enabled && !(settings.tls.certFile && settings.tls.keyFile)) {
+    return 'HTTPS is on in the saved access settings, but a certificate file or private key file is missing';
+  }
+  return undefined;
+}
+
 function readSettings(filePath: string): AccessSettings {
   try {
     if (!existsSync(filePath)) return { ...DEFAULT_ACCESS, tls: { ...DEFAULT_ACCESS.tls } };
@@ -103,6 +119,12 @@ export class AccessController {
 
   settings(): AccessSettings {
     return readSettings(this.filePath);
+  }
+
+  /** A reason the console should refuse to start with these settings; undefined when there is none. */
+  problem(): string | undefined {
+    const reason = incompleteTls(this.settings(), this.env);
+    return reason && `${reason} (settings file: ${this.filePath})`;
   }
 
   describe(): AccessView {

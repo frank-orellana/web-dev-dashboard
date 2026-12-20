@@ -48,6 +48,11 @@ const MIME: Record<string, string> = {
 // Network access: this PC only over HTTP unless the host has turned on LAN access or HTTPS.
 const access = new AccessController();
 const running = access.running;
+const problem = access.problem();
+if (problem) {
+  console.error(`Cannot start the console: ${problem}`);
+  process.exit(1);
+}
 if (running.tls) {
   try {
     validateTls(running.tls);
