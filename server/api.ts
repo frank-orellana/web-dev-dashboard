@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PairingLimiter } from './pairingLimit.ts';
 import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
+import { setBaseHeaders } from './security.ts';
 import {
   cookieMaxAgeSeconds,
   DEVICE_COOKIE_NAME,
@@ -149,6 +150,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
   return async function handleConsoleApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const rawUrl = req.url ?? '/';
     if (!rawUrl.startsWith('/console-api')) return false;
+    setBaseHeaders(res);
 
     const refusal = refuseForeignHost(req, remoteAddressOf(req)) ?? refuseCrossSite(req);
     if (refusal) {

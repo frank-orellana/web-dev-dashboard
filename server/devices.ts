@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { writePrivateFile } from './security.ts';
 import type { DeviceSettings, PairingChallenge, TrustedDeviceInfo } from './types.ts';
 
 export const DEVICE_COOKIE_NAME = 'web_dev_dashboard_device';
@@ -186,7 +187,7 @@ export class DeviceStore {
       settings: { defaultLifetimeDays: contents.defaultLifetimeDays },
       devices: contents.devices,
     };
-    writeFileSync(this.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    writePrivateFile(this.filePath, `${JSON.stringify(payload, null, 2)}\n`);
   }
 
   private toInfo(stored: StoredDevice, now: number): TrustedDeviceInfo {

@@ -10,6 +10,7 @@ import { createConsoleApiHandler } from './api.ts';
 import { DeviceStore, getLanUrls } from './devices.ts';
 import { ConsoleManager } from './processManager.ts';
 import { EnvironmentStore } from './store.ts';
+import { setBaseHeaders, UI_CONTENT_SECURITY_POLICY } from './security.ts';
 
 /**
  * The folder that holds package.json. It is one level up from server/ in the repository, and two
@@ -72,6 +73,9 @@ const handleApi = createConsoleApiHandler(manager, {
 
 server = http.createServer(async (req, res) => {
   if (await handleApi(req, res)) return;
+
+  setBaseHeaders(res);
+  res.setHeader('Content-Security-Policy', UI_CONTENT_SECURITY_POLICY);
 
   if (!existsSync(distDir)) {
     res.statusCode = 503;
