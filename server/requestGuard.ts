@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { isLocalAddress, isLocalHostHeader } from './devices.ts';
 
 export interface Refusal {
   status: number;
@@ -20,6 +21,21 @@ function sameOrigin(origin: string, host: string | undefined): boolean {
 
 function hasBody(req: IncomingMessage): boolean {
   return (req.headers['content-length'] ?? '0') !== '0' || req.headers['transfer-encoding'] !== undefined;
+}
+
+/**
+ * Refuses a request from this machine that is addressed by a name other than localhost, 127.0.0.1
+ * or [::1]. Such a request is a page on another domain rebinding its name to this machine.
+ */
+export function refuseForeignHost(req: IncomingMessage, remoteAddress: string | undefined): Refusal | undefined {
+  if (isLocalAddress(remoteAddress) && !isLocalHostHeader(req.headers.host)) {
+    return {
+      status: 403,
+      error: 'foreign_host',
+      message: 'Open the console at localhost, 127.0.0.1 or [::1].',
+    };
+  }
+  return undefined;
 }
 
 /**

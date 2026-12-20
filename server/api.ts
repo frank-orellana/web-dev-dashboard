@@ -1,12 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { refuseCrossSite } from './requestGuard.ts';
+import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
 import {
   cookieMaxAgeSeconds,
   DEVICE_COOKIE_NAME,
   DeviceStore,
   extractBearerToken,
   getLanUrls,
-  isLocalAddress,
+  isLocalRequest,
   parseCookie,
   validateLifetimeDays,
 } from './devices.ts';
@@ -101,7 +101,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
     const remoteAddr = options.getRemoteAddress
       ? options.getRemoteAddress(req)
       : req.socket.remoteAddress;
-    if (isLocalAddress(remoteAddr)) {
+    if (isLocalRequest(remoteAddr, req.headers.host)) {
       return { ok: true, isLocal: true };
     }
     const token =
@@ -130,7 +130,9 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
     const rawUrl = req.url ?? '/';
     if (!rawUrl.startsWith('/console-api')) return false;
 
-    const refusal = refuseCrossSite(req);
+    const refusal =
+      refuseForeignHost(req, options.getRemoteAddress ? options.getRemoteAddress(req) : req.socket.remoteAddress) ??
+      refuseCrossSite(req);
     if (refusal) {
       sendJson(res, refusal.status, { error: refusal.error, message: refusal.message });
       return true;

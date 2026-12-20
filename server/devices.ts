@@ -44,6 +44,22 @@ export function isLocalAddress(remoteAddress: string | undefined): boolean {
   );
 }
 
+const LOCAL_HOST_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * True when a Host header names this machine. A page on another domain that resolves to 127.0.0.1
+ * (DNS rebinding) sends its own domain here, so the local socket alone is not enough to trust it.
+ */
+export function isLocalHostHeader(host: string | undefined): boolean {
+  if (!host) return false;
+  return LOCAL_HOST_NAMES.has(host.replace(/:\d+$/, '').toLowerCase());
+}
+
+/** A request is local only when it comes from this machine and is addressed to it by name. */
+export function isLocalRequest(remoteAddress: string | undefined, host: string | undefined): boolean {
+  return isLocalAddress(remoteAddress) && isLocalHostHeader(host);
+}
+
 export function getLanUrls(port: number): string[] {
   const nets = networkInterfaces();
   const urls: string[] = [];

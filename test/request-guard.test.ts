@@ -136,3 +136,18 @@ test('a body must be application/json', async () => {
     assert.equal(asJson.status, 201);
   });
 });
+
+test('a local request addressed by another name is refused (DNS rebinding)', async () => {
+  await withConsole(async (port) => {
+    const foreign = await send(port, {
+      method: 'GET',
+      path: '/state',
+      headers: { host: 'evil.example:' + port },
+    });
+    assert.equal(foreign.status, 403);
+    assert.equal(foreign.json.error, 'foreign_host');
+
+    const named = await send(port, { method: 'GET', path: '/health', headers: { host: `localhost:${port}` } });
+    assert.equal(named.status, 200);
+  });
+});

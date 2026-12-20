@@ -3,7 +3,7 @@
 // the browser sends it to the other tools too; they check it against the same list of devices.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
-  DEVICE_COOKIE_NAME, DeviceStore, extractBearerToken, isLocalAddress, parseCookie,
+  DEVICE_COOKIE_NAME, DeviceStore, extractBearerToken, isLocalRequest, parseCookie,
 } from './devices.ts';
 
 const CONSOLE_PORT = Number(process.env.CONSOLE_PORT) || 5190;
@@ -14,7 +14,7 @@ const devices = new DeviceStore();
  * console on the same host to pair (then open the tool again), anything else gets a 401.
  */
 export function allowDevice(req: IncomingMessage, res: ServerResponse, store: DeviceStore = devices): boolean {
-  if (isLocalAddress(req.socket.remoteAddress)) return true;
+  if (isLocalRequest(req.socket.remoteAddress, req.headers.host)) return true;
   const token = parseCookie(req.headers.cookie, DEVICE_COOKIE_NAME) || extractBearerToken(req.headers.authorization);
   if (token && store.verifyToken(token)) return true;
   if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
