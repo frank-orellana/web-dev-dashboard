@@ -189,16 +189,21 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
       // POST /console-api/devices/pair (redeem one-time pairing code or direct token)
       if (method === 'POST' && path === '/devices/pair') {
         const source = remoteAddressOf(req);
-        const wait = pairingLimit.retryAfterSeconds(source);
-        if (wait > 0) {
+        const refuseIfBlocked = () => {
+          const wait = pairingLimit.retryAfterSeconds(source);
+          if (wait === 0) return false;
           res.setHeader('Retry-After', String(wait));
           sendJson(res, 429, {
             error: 'too_many_attempts',
             message: `Too many failed pairing attempts. Try again in ${wait} seconds.`,
           });
           return true;
-        }
+        };
+        if (refuseIfBlocked()) return true;
         const body = await readBody(req);
+        // Checked again with nothing awaited before the guess is counted: requests whose bodies are held back
+        // would otherwise all pass the first check while no failure has been recorded yet.
+        if (refuseIfBlocked()) return true;
         let redeemed: ReturnType<DeviceStore['redeemPairing']>;
         try {
           redeemed = devices.redeemPairing({
