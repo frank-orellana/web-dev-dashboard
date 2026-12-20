@@ -50,7 +50,8 @@ export function runPrefix(pm: 'pnpm' | 'npm' | 'yarn', script: string): string {
 }
 
 /**
- * Fallback parser for projects that document commands in a markdown table (e.g. docs/TOOLS.md).
+ * Fallback parser for projects that document commands in a markdown table (the file named by
+ * `commandDocs` in dev-console.json).
  */
 export function parseToolsDoc(markdown: string): Map<string, string> {
   const docs = new Map<string, string>();
@@ -107,14 +108,12 @@ export function classifyScript(
   const description =
     manifestDoc?.summary ?? docMap.get(name) ?? GENERIC_SCRIPT_DOCS[name] ?? `Runs \`${command}\`.`;
 
+  // Guesses for scripts the manifest does not document; a `category` in dev-console.json always wins.
   let category: ScriptCategory = manifestDoc?.category ?? 'other';
   if (!manifestDoc?.category) {
-    if (/^(dev|preview|start|console|desktop|android)/.test(name)) category = 'app';
+    if (/^(dev|preview|start)$/.test(name)) category = 'app';
     else if (/^(check|test|build|lint|typecheck|.*:smoke)$/.test(name)) category = 'quality';
-    else if (/^(bench|shot|prof|stats)$/.test(name)) category = 'perf';
-    else if (/^(models|trees)/.test(name)) category = 'assets';
-    else if (/^(db:|controllers:)/.test(name)) category = 'data';
-    else if (/^(ship|bootstrap|release|deploy)/.test(name)) category = 'release';
+    else if (/^(ship|release|deploy)$/.test(name)) category = 'release';
   }
 
   let runnable = manifestDoc?.runnable ?? true;
@@ -128,7 +127,7 @@ export function classifyScript(
     } else if (name === 'bootstrap') {
       runnable = false;
       reason = 'interactiveSetup';
-    } else if (name === 'dev' || name === 'preview' || name === 'console') {
+    } else if (name === 'dev' || name === 'preview' || name === 'start') {
       runnable = false;
       reason = 'longRunningServer';
     }
@@ -203,9 +202,9 @@ export function discoverScripts(dir: string): ScriptInfo[] {
   if (!pkg?.scripts) return [];
 
   const manifest = loadManifest(dir);
-  const toolsDocPath = join(dir, 'docs', 'TOOLS.md');
-  const docMap = existsSync(toolsDocPath)
-    ? parseToolsDoc(readFileSync(toolsDocPath, 'utf8'))
+  const commandDocsPath = manifest?.commandDocs ? join(dir, manifest.commandDocs) : undefined;
+  const docMap = commandDocsPath && existsSync(commandDocsPath)
+    ? parseToolsDoc(readFileSync(commandDocsPath, 'utf8'))
     : new Map<string, string>();
 
   return Object.entries(pkg.scripts).map(([name, command]) =>
@@ -219,7 +218,7 @@ function discoverToolDirs(dir: string, pm: 'pnpm' | 'npm' | 'yarn', relDirs: str
     const absTools = join(dir, rel);
     if (!existsSync(absTools)) continue;
     for (const entry of readdirSync(absTools, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name === 'console') continue;
+      if (!entry.isDirectory()) continue;
       const toolPath = join(absTools, entry.name);
       const toolPkg = readJson<PkgJson>(join(toolPath, 'package.json'));
       if (!toolPkg?.scripts?.dev) continue;
@@ -325,8 +324,8 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
     }
   }
 
-  // Discover sibling tools from manifest.toolsDirs (or default apps/tools if it exists)
-  const toolDirs = manifest?.toolsDirs ?? (existsSync(join(dir, 'apps', 'tools')) ? ['apps/tools'] : []);
+  // Tool apps are listed only from the folders the manifest names in toolsDirs.
+  const toolDirs = manifest?.toolsDirs ?? [];
   if (toolDirs.length) {
     const existingIds = new Set(services.map((s) => s.id));
     for (const tool of discoverToolDirs(dir, pm, toolDirs)) {

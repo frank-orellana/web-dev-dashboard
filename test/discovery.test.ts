@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import {
   classifyScript,
   discoverScripts,
@@ -20,7 +19,16 @@ import {
 } from '../server/externalDiscovery.ts';
 import { extractLocalUrl, stripAnsi } from '../server/processManager.ts';
 
-const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
+/** Writes a throwaway project: each key is a path relative to the project, each value its text. */
+function makeProject(files: Record<string, string>): { dir: string; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-project-'));
+  for (const [rel, text] of Object.entries(files)) {
+    const abs = join(dir, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, text);
+  }
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
 
 test('parseToolsDoc extracts script descriptions from markdown tables', () => {
   const md = [
@@ -28,14 +36,14 @@ test('parseToolsDoc extracts script descriptions from markdown tables', () => {
     '|---|---|',
     '| Play it while developing | `pnpm dev` |',
     '| Know if everything still holds | `pnpm check` (under a minute) |',
-    '| Rebuild the aircraft or tree models | `pnpm models`, `pnpm trees` (need Blender) |',
+    '| Rebuild the models | `pnpm models`, `pnpm trees` (need Blender) |',
   ].join('\n');
 
   const docs = parseToolsDoc(md);
   assert.equal(docs.get('dev'), 'Play it while developing');
   assert.equal(docs.get('check'), 'Know if everything still holds — `pnpm check` (under a minute)');
-  assert.equal(docs.get('models'), 'Rebuild the aircraft or tree models — `pnpm models`, `pnpm trees` (need Blender)');
-  assert.equal(docs.get('trees'), 'Rebuild the aircraft or tree models — `pnpm models`, `pnpm trees` (need Blender)');
+  assert.equal(docs.get('models'), 'Rebuild the models — `pnpm models`, `pnpm trees` (need Blender)');
+  assert.equal(docs.get('trees'), 'Rebuild the models — `pnpm models`, `pnpm trees` (need Blender)');
 });
 
 test('classifyScript marks ship/bootstrap/dev as non-runnable and check as runnable with args', () => {
@@ -61,72 +69,96 @@ test('classifyScript marks ship/bootstrap/dev as non-runnable and check as runna
   assert.equal(dev.reason, 'longRunningServer');
 });
 
-test('root dev-console.json documents every script and includes params for shot/bench/ship', () => {
-  const manifest = loadManifest(repoRoot);
-  assert.ok(manifest, 'root dev-console.json should exist');
-
-  const scripts = discoverScripts(repoRoot);
-  for (const s of scripts) {
-    assert.ok(manifest.scripts?.[s.name], `root dev-console.json should document script "${s.name}"`);
+test('discoverScripts reads only the commandDocs file that dev-console.json names', () => {
+  const docs = '| I want to | Run |\n|---|---|\n| Rebuild the models | `pnpm models` |\n';
+  const withDocs = makeProject({
+    'package.json': JSON.stringify({ name: 'docs-app', scripts: { models: 'node build.mjs' } }),
+    'dev-console.json': JSON.stringify({ commandDocs: 'docs/COMMANDS.md' }),
+    'docs/COMMANDS.md': docs,
+  });
+  try {
+    const [models] = discoverScripts(withDocs.dir);
+    assert.equal(models.description, 'Rebuild the models');
+  } finally {
+    withDocs.cleanup();
   }
 
-  const shot = scripts.find((s) => s.name === 'shot');
-  assert.ok(shot?.params?.some((p) => p.name === '--at x,z'));
-  assert.ok((shot?.examples?.length ?? 0) > 0);
-
-  const ship = scripts.find((s) => s.name === 'ship');
-  assert.equal(ship?.runnable, false);
-  assert.ok(ship?.reasonText);
-  assert.ok(ship?.params?.some((p) => p.name === '--full'));
-});
-
-test('discoverServices finds dev, preview, api, and other apps/tools in f-light-simulator', () => {
-  const services = discoverServices({
-    id: 'primary',
-    name: 'f-light-simulator',
-    path: repoRoot,
-    builtIn: true,
+  const withoutDocs = makeProject({
+    'package.json': JSON.stringify({ name: 'docs-app', scripts: { models: 'node build.mjs' } }),
+    'docs/COMMANDS.md': docs,
   });
-
-  const ids = services.map((s) => s.id);
-  assert.ok(ids.includes('dev'));
-  assert.ok(ids.includes('preview'));
-  assert.ok(ids.includes('api'));
-  assert.ok(ids.includes('tool:controller'));
-  assert.ok(ids.includes('tool:race-track-builder'));
-  assert.ok(ids.includes('tool:geodata'));
-  assert.ok(!ids.includes('tool:console'), 'console should not list itself as a child tool');
-
-  const controller = services.find((s) => s.id === 'tool:controller');
-  assert.equal(controller?.port, 5181);
-  const track = services.find((s) => s.id === 'tool:race-track-builder');
-  assert.equal(track?.port, 5180);
-  const geodata = services.find((s) => s.id === 'tool:geodata');
-  assert.equal(geodata?.port, 8790);
+  try {
+    const [models] = discoverScripts(withoutDocs.dir);
+    assert.equal(models.description, 'Runs `node build.mjs`.', 'docs/ is not read unless the manifest names it');
+  } finally {
+    withoutDocs.cleanup();
+  }
 });
 
-test('discoverScripts reads root package.json and documents scripts', () => {
-  const scripts = discoverScripts(repoRoot);
-  assert.ok(scripts.length > 10);
-  const check = scripts.find((s) => s.name === 'check');
-  assert.ok(check);
-  assert.ok(check.description.length > 5);
+test('discoverServices lists tool apps only from the toolsDirs named in dev-console.json', () => {
+  const project = makeProject({
+    'package.json': JSON.stringify({ name: 'my-app', scripts: { dev: 'vite' } }),
+    'dev-console.json': JSON.stringify({ toolsDirs: ['tools'] }),
+    'tools/alpha/package.json': JSON.stringify({ name: 'alpha-tool', scripts: { dev: 'vite' } }),
+    'tools/alpha/vite.config.ts': 'export default { server: { port: 5181 } };',
+    'tools/alpha/index.html': '<title>Alpha tool</title>',
+    'tools/beta/package.json': JSON.stringify({ name: 'beta-lib', scripts: { build: 'tsc' } }),
+    'apps/tools/gamma/package.json': JSON.stringify({ name: 'gamma', scripts: { dev: 'vite' } }),
+  });
+  try {
+    const ids = discoverServices({ id: 'primary', name: 'my-app', path: project.dir, builtIn: true })
+      .map((s) => s.id);
+    assert.ok(ids.includes('dev'));
+    assert.ok(ids.includes('tool:alpha'));
+    assert.ok(!ids.includes('tool:beta'), 'a folder with no dev script is not a tool app');
+    assert.ok(!ids.includes('tool:gamma'), 'apps/tools is scanned only when the manifest names it');
+
+    const alpha = discoverServices({ id: 'primary', name: 'my-app', path: project.dir })
+      .find((s) => s.id === 'tool:alpha');
+    assert.equal(alpha?.port, 5181);
+    assert.equal(alpha?.titleHint, 'Alpha tool');
+  } finally {
+    project.cleanup();
+  }
+});
+
+test('discoverServices uses the services in dev-console.json as given', () => {
+  const project = makeProject({
+    'package.json': JSON.stringify({ name: 'my-app', scripts: { dev: 'vite' } }),
+    'dev-console.json': JSON.stringify({
+      services: [{ id: 'api', name: 'API', description: 'Local API', command: 'node api.js', port: 8787 }],
+    }),
+  });
+  try {
+    const services = discoverServices({ id: 'primary', name: 'my-app', path: project.dir });
+    assert.deepEqual(services.map((s) => s.id), ['api']);
+    assert.equal(services[0].kind, 'dev');
+    assert.equal(services[0].healthUrl, undefined);
+  } finally {
+    project.cleanup();
+  }
+});
+
+test('loadManifest returns undefined for a project without dev-console.json', () => {
+  const project = makeProject({ 'package.json': '{}' });
+  try {
+    assert.equal(loadManifest(project.dir), undefined);
+  } finally {
+    project.cleanup();
+  }
 });
 
 test('discoverServices handles generic external Node projects', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'console-ext-'));
+  const project = makeProject({
+    'package.json': JSON.stringify({ name: 'side-project', scripts: { dev: 'vite', test: 'node --test' } }),
+  });
   try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      join(dir, 'package.json'),
-      JSON.stringify({ name: 'side-project', scripts: { dev: 'vite', test: 'node --test' } }),
-    );
-    const services = discoverServices({ id: 'ext', name: 'side-project', path: dir });
+    const services = discoverServices({ id: 'ext', name: 'side-project', path: project.dir });
     assert.equal(services.length, 1);
     assert.equal(services[0].id, 'dev');
     assert.equal(services[0].command, 'npm run dev');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    project.cleanup();
   }
 });
 
@@ -155,35 +187,31 @@ test('externalDiscovery parses netstat, lsof, HTML titles, and command-line hint
   assert.deepEqual(posixEntries[0], { port: 5182, pid: 4242 });
 
   assert.equal(
-    extractHtmlTitle('<!doctype html><html><head><title>f-light controller manager</title></head></html>'),
-    'f-light controller manager',
+    extractHtmlTitle('<!doctype html><html><head><title>Alpha tool</title></head></html>'),
+    'Alpha tool',
   );
 
   assert.equal(
-    matchesCommandLine('node C:\\dev\\f-light\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js', [
-      'apps/tools/controller',
-    ]),
+    matchesCommandLine('node C:\\dev\\main-app\\tools\\alpha\\node_modules\\vite\\bin\\vite.js', ['tools/alpha']),
     true,
   );
   assert.equal(
-    matchesCommandLine('node C:\\dev\\f-light\\apps\\tools\\geodata\\src\\server.ts', [
-      'apps/tools/controller',
-    ]),
+    matchesCommandLine('node C:\\dev\\main-app\\tools\\beta\\src\\server.ts', ['tools/alpha']),
     false,
   );
 });
 
 test('classifyExternalOrigin distinguishes this environment from other environments/folders', () => {
   const envs = [
-    { name: 'main-repo', path: 'C:\\dev\\f-light-simulator' },
-    { name: 'worktree-b', path: 'C:\\dev\\f-light-worktree-b' },
+    { name: 'main-repo', path: 'C:\\dev\\main-app' },
+    { name: 'worktree-b', path: 'C:\\dev\\main-app-worktree-b' },
   ];
 
   // Running from this environment
   assert.deepEqual(
     classifyExternalOrigin(
-      'node C:\\dev\\f-light-simulator\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js',
-      'C:\\dev\\f-light-simulator',
+      'node C:\\dev\\main-app\\tools\\alpha\\node_modules\\vite\\bin\\vite.js',
+      'C:\\dev\\main-app',
       envs,
     ),
     { origin: 'thisEnv' },
@@ -192,24 +220,24 @@ test('classifyExternalOrigin distinguishes this environment from other environme
   // Running from another registered environment
   assert.deepEqual(
     classifyExternalOrigin(
-      'node C:\\dev\\f-light-worktree-b\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js',
-      'C:\\dev\\f-light-simulator',
+      'node C:\\dev\\main-app-worktree-b\\tools\\alpha\\node_modules\\vite\\bin\\vite.js',
+      'C:\\dev\\main-app',
       envs,
     ),
-    { origin: 'otherEnv', otherEnvName: 'worktree-b', otherPath: 'C:\\dev\\f-light-worktree-b' },
+    { origin: 'otherEnv', otherEnvName: 'worktree-b', otherPath: 'C:\\dev\\main-app-worktree-b' },
   );
 
   // Running from an unregistered different folder
   const unregistered = classifyExternalOrigin(
-    'node C:\\dev\\some-other-copy\\apps\\tools\\controller\\node_modules\\vite\\bin\\vite.js',
-    'C:\\dev\\f-light-simulator',
+    'node C:\\dev\\some-other-copy\\node_modules\\vite\\bin\\vite.js',
+    'C:\\dev\\main-app',
     envs,
   );
   assert.equal(unregistered.origin, 'otherEnv');
   assert.equal(unregistered.otherPath, 'c:/dev/some-other-copy');
 
   // Missing command line -> unknown
-  assert.deepEqual(classifyExternalOrigin(undefined, 'C:\\dev\\f-light-simulator', envs), {
+  assert.deepEqual(classifyExternalOrigin(undefined, 'C:\\dev\\main-app', envs), {
     origin: 'unknown',
   });
 });

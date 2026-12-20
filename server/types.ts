@@ -126,7 +126,10 @@ export interface ManifestServiceDef {
 export interface DevConsoleManifest {
   $schema?: string;
   services?: ManifestServiceDef[];
+  /** Folders (relative to the project) whose sub-folders with a `dev` script are listed as tool apps. */
   toolsDirs?: string[];
+  /** Markdown file (relative to the project) whose tables describe scripts, used when a script has no manifest entry. */
+  commandDocs?: string;
   scripts?: Record<string, ManifestScriptDoc>;
 }
 

@@ -12,6 +12,10 @@
       "description": "Relative directories containing sibling tool packages with their own package.json dev script (e.g. [\"apps/tools\"]).",
       "items": { "type": "string" }
     },
+    "commandDocs": {
+      "type": "string",
+      "description": "Relative path to a markdown file whose tables pair a purpose with a run command (e.g. \"docs/TOOLS.md\"). Used for scripts without a scripts entry here."
+    },
     "services": {
       "type": "array",
       "description": "Long-running apps/servers managed from the Apps & Health tab.",

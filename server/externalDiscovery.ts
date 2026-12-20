@@ -177,6 +177,12 @@ function normalizePathForMatch(p: string): string {
  * Determines whether a listening process's command line belongs to the active
  * environment's folder, another registered environment, or another folder on disk.
  */
+/** True when `folder` appears in `normCmd` as a whole path, so `/x/app` does not match `/x/app-2`. */
+function commandRunsFrom(normCmd: string, folder: string): boolean {
+  const escaped = folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`${escaped}(?=/|["'\\s]|$)`).test(normCmd);
+}
+
 export function classifyExternalOrigin(
   commandLine: string | undefined,
   envPath: string,
@@ -185,25 +191,23 @@ export function classifyExternalOrigin(
   if (!commandLine) return { origin: 'unknown' };
   const normCmd = commandLine.toLowerCase().replace(/\\/g, '/');
   const normEnv = normalizePathForMatch(envPath);
-  if (normEnv && normCmd.includes(normEnv)) {
+  if (normEnv && commandRunsFrom(normCmd, normEnv)) {
     return { origin: 'thisEnv' };
   }
 
   for (const other of allEnvs) {
     const normOther = normalizePathForMatch(other.path);
     if (!normOther || normOther === normEnv) continue;
-    if (normCmd.includes(normOther)) {
+    if (commandRunsFrom(normCmd, normOther)) {
       return { origin: 'otherEnv', otherEnvName: other.name, otherPath: other.path };
     }
   }
 
-  // Try to extract a workspace path from a Windows/POSIX path inside the command line
-  // (e.g. "C:/dev/other-copy/apps/tools/controller/..." or ".../node_modules/...").
+  // Try to find another project's folder in the command line: the path before a node_modules
+  // folder (e.g. "C:/dev/other-copy/node_modules/vite/bin/vite.js").
   const workspaceMatch =
-    /([a-z]:\/[^\s"']+?)(?:\/apps\/|\/packages\/|\/node_modules\/)/i.exec(normCmd) ??
-    /(\/(?:home|users|var|opt|srv|workspaces)\/[^\s"']+?)(?:\/apps\/|\/packages\/|\/node_modules\/)/i.exec(
-      normCmd,
-    );
+    /([a-z]:\/[^\s"']+?)\/node_modules\//i.exec(normCmd) ??
+    /(\/(?:home|users|var|opt|srv|workspaces)\/[^\s"']+?)\/node_modules\//i.exec(normCmd);
   if (workspaceMatch) {
     const found = normalizePathForMatch(workspaceMatch[1]);
     if (found && found !== normEnv && !found.includes('/appdata/') && !found.includes('/program files')) {
