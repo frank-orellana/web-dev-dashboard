@@ -45,12 +45,12 @@ test('DeviceStore pairs once, hashes tokens on disk, verifies, and revokes', () 
 
     // Reloaded store verifies valid token and rejects wrong token
     const reloaded = new DeviceStore(filePath);
-    assert.equal(reloaded.verifyToken(rawToken)?.id, device.id);
+    assert.equal(reloaded.verifyToken(rawToken, 3000)?.id, device.id);
     assert.equal(reloaded.verifyToken('wrong-token'), undefined);
 
     // Revoke invalidates token
     reloaded.revoke(device.id);
-    assert.equal(reloaded.verifyToken(rawToken), undefined);
+    assert.equal(reloaded.verifyToken(rawToken, 3000), undefined);
     assert.equal(reloaded.list().length, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });

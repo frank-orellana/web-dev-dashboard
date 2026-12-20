@@ -184,6 +184,15 @@ export interface TrustedDeviceInfo {
   createdAt: number;
   lastSeenAt: number;
   userAgent?: string;
+  /** When the device stops being trusted, in ms since the epoch. Null: it never expires. */
+  expiresAt: number | null;
+  /** True once expiresAt has passed. The device stays listed but cannot connect until its lifetime changes. */
+  expired: boolean;
+}
+
+export interface DeviceSettings {
+  /** Lifetime given to devices paired from now on, in days. Null: they never expire. */
+  defaultLifetimeDays: number | null;
 }
 
 export interface PairingChallenge {

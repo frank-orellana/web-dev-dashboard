@@ -2,17 +2,25 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import type { PairingChallenge, TrustedDeviceInfo } from './types.ts';
+import type { DeviceSettings, PairingChallenge, TrustedDeviceInfo } from './types.ts';
 
 export const DEVICE_COOKIE_NAME = 'web_dev_dashboard_device';
 const PAIRING_TTL_MS = 5 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Lifetime given to new devices until the owner changes it. */
+export const DEFAULT_LIFETIME_DAYS = 7;
+export const MAX_LIFETIME_DAYS = 3650;
+export const MAX_DEVICE_NAME_LENGTH = 60;
+/** Cookie lifetime for devices that never expire. The server still checks the token on each request. */
+const INDEFINITE_COOKIE_SECONDS = 365 * 24 * 60 * 60;
 
-interface StoredDevice extends TrustedDeviceInfo {
+interface StoredDevice extends Omit<TrustedDeviceInfo, 'expired'> {
   tokenHash: string;
 }
 
 interface StoredDevicesFile {
   version: 1;
+  settings?: { defaultLifetimeDays?: number | null };
   devices: StoredDevice[];
 }
 
@@ -73,8 +81,48 @@ export function extractBearerToken(authHeader: string | undefined): string | und
   return m?.[1]?.trim() || undefined;
 }
 
+/**
+ * Checks a lifetime from a request or a file: null (never expires) or a whole number of days.
+ * Throws with the accepted range when it is anything else.
+ */
+export function validateLifetimeDays(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_LIFETIME_DAYS) {
+    return value;
+  }
+  throw new Error(
+    `Lifetime must be null (never expires) or a whole number of days from 1 to ${MAX_LIFETIME_DAYS}`,
+  );
+}
+
+/** The expiry time for a lifetime that starts now; null when the lifetime is unlimited. */
+export function expiryFor(lifetimeDays: number | null, now: number): number | null {
+  return lifetimeDays === null ? null : now + lifetimeDays * DAY_MS;
+}
+
+export function isExpired(expiresAt: number | null, now: number): boolean {
+  return expiresAt !== null && now >= expiresAt;
+}
+
+/** Max-Age for the device cookie: until the device's expiry, or a year when it never expires. */
+export function cookieMaxAgeSeconds(expiresAt: number | null, now = Date.now()): number {
+  if (expiresAt === null) return INDEFINITE_COOKIE_SECONDS;
+  return Math.max(60, Math.ceil((expiresAt - now) / 1000));
+}
+
+function normalizeName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim().slice(0, MAX_DEVICE_NAME_LENGTH) : '';
+  if (!name) throw new Error('Device name is required');
+  return name;
+}
+
 function normalizeCode(input: string): string {
   return input.replace(/[\s-]+/g, '').trim();
+}
+
+interface FileContents {
+  devices: StoredDevice[];
+  defaultLifetimeDays: number | null;
 }
 
 export class DeviceStore {
@@ -85,28 +133,86 @@ export class DeviceStore {
     this.filePath = filePath;
   }
 
-  private readAll(): StoredDevice[] {
+  private readFile(): FileContents {
+    const fallback: FileContents = { devices: [], defaultLifetimeDays: DEFAULT_LIFETIME_DAYS };
     try {
-      if (!existsSync(this.filePath)) return [];
+      if (!existsSync(this.filePath)) return fallback;
       const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<StoredDevicesFile>;
-      if (!Array.isArray(parsed.devices)) return [];
-      return parsed.devices.filter(
-        (d): d is StoredDevice =>
-          Boolean(d && typeof d.id === 'string' && typeof d.tokenHash === 'string'),
-      );
+      const devices = Array.isArray(parsed.devices)
+        ? parsed.devices
+            .filter(
+              (d): d is StoredDevice =>
+                Boolean(d && typeof d.id === 'string' && typeof d.tokenHash === 'string'),
+            )
+            // Devices paired before lifetimes existed have no expiry: they stay trusted.
+            .map((d) => ({ ...d, expiresAt: typeof d.expiresAt === 'number' ? d.expiresAt : null }))
+        : [];
+      const stored = parsed.settings?.defaultLifetimeDays;
+      let defaultLifetimeDays: number | null = DEFAULT_LIFETIME_DAYS;
+      if (stored === null) defaultLifetimeDays = null;
+      else if (stored !== undefined) {
+        try {
+          defaultLifetimeDays = validateLifetimeDays(stored);
+        } catch {
+          // keep the default for an invalid value
+        }
+      }
+      return { devices, defaultLifetimeDays };
     } catch {
-      return [];
+      return fallback;
     }
   }
 
-  private writeAll(devices: StoredDevice[]): void {
+  private writeFile(contents: FileContents): void {
     mkdirSync(dirname(this.filePath), { recursive: true });
-    const payload: StoredDevicesFile = { version: 1, devices };
+    const payload: StoredDevicesFile = {
+      version: 1,
+      settings: { defaultLifetimeDays: contents.defaultLifetimeDays },
+      devices: contents.devices,
+    };
     writeFileSync(this.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   }
 
-  list(): TrustedDeviceInfo[] {
-    return this.readAll().map(({ tokenHash: _h, ...pub }) => pub);
+  private toInfo(stored: StoredDevice, now: number): TrustedDeviceInfo {
+    const { tokenHash: _h, ...pub } = stored;
+    return { ...pub, expired: isExpired(pub.expiresAt, now) };
+  }
+
+  list(now = Date.now()): TrustedDeviceInfo[] {
+    return this.readFile().devices.map((d) => this.toInfo(d, now));
+  }
+
+  defaultLifetimeDays(): number | null {
+    return this.readFile().defaultLifetimeDays;
+  }
+
+  /** Lifetime for devices paired from now on. Existing devices keep their own expiry. */
+  setDefaultLifetimeDays(lifetimeDays: unknown): DeviceSettings {
+    const days = validateLifetimeDays(lifetimeDays);
+    const contents = this.readFile();
+    this.writeFile({ ...contents, defaultLifetimeDays: days });
+    return { defaultLifetimeDays: days };
+  }
+
+  /** Changes one device's lifetime, counted from now. Null makes it never expire. */
+  setLifetime(deviceId: string, lifetimeDays: unknown, now = Date.now()): TrustedDeviceInfo {
+    const days = validateLifetimeDays(lifetimeDays);
+    const contents = this.readFile();
+    const device = contents.devices.find((d) => d.id === deviceId);
+    if (!device) throw new Error(`Device not found: ${deviceId}`);
+    device.expiresAt = expiryFor(days, now);
+    this.writeFile(contents);
+    return this.toInfo(device, now);
+  }
+
+  rename(deviceId: string, name: unknown): TrustedDeviceInfo {
+    const cleaned = normalizeName(name);
+    const contents = this.readFile();
+    const device = contents.devices.find((d) => d.id === deviceId);
+    if (!device) throw new Error(`Device not found: ${deviceId}`);
+    device.name = cleaned;
+    this.writeFile(contents);
+    return this.toInfo(device, Date.now());
   }
 
   private pruneChallenges(now = Date.now()): void {
@@ -135,8 +241,8 @@ export class DeviceStore {
   }
 
   /**
-   * Redeems a one-time pairing code or direct pairing token and registers a trusted device.
-   * Returns the newly created device info and the raw secret token (set as HttpOnly cookie).
+   * Redeems a one-time pairing code or direct pairing token and registers a trusted device, which
+   * expires after the default lifetime. Returns the new device and the raw secret token (sent once).
    */
   redeemPairing(
     input: { code?: string; token?: string; name?: string; userAgent?: string },
@@ -171,50 +277,51 @@ export class DeviceStore {
     // One-time use: remove immediately upon redemption.
     this.challenges.delete(matchedKey);
 
+    const contents = this.readFile();
     const rawToken = randomBytes(32).toString('base64url');
-    const device: StoredDevice = {
+    const stored: StoredDevice = {
       id: randomBytes(8).toString('hex'),
       name: input.name?.trim() || matched.label || 'Trusted Device',
       createdAt: now,
       lastSeenAt: now,
       userAgent: input.userAgent?.slice(0, 160),
+      expiresAt: expiryFor(contents.defaultLifetimeDays, now),
       tokenHash: hashToken(rawToken),
     };
 
-    const all = this.readAll();
-    all.push(device);
-    this.writeAll(all);
+    contents.devices.push(stored);
+    this.writeFile(contents);
 
-    const { tokenHash: _h, ...pub } = device;
-    return { device: pub, rawToken };
+    return { device: this.toInfo(stored, now), rawToken };
   }
 
+  /** The device that owns this token, if it is trusted now. Expired and revoked tokens are rejected. */
   verifyToken(rawToken: string, now = Date.now()): TrustedDeviceInfo | undefined {
     if (!rawToken) return undefined;
     const candidateBuf = Buffer.from(hashToken(rawToken), 'hex');
-    const all = this.readAll();
+    const contents = this.readFile();
 
-    for (const dev of all) {
+    for (const dev of contents.devices) {
       const storedBuf = Buffer.from(dev.tokenHash, 'hex');
       if (storedBuf.length === candidateBuf.length && timingSafeEqual(storedBuf, candidateBuf)) {
+        if (isExpired(dev.expiresAt, now)) return undefined;
         // Throttle disk writes for lastSeenAt to at most once per minute.
         if (now - dev.lastSeenAt > 60_000) {
           dev.lastSeenAt = now;
-          this.writeAll(all);
+          this.writeFile(contents);
         }
-        const { tokenHash: _h, ...pub } = dev;
-        return pub;
+        return this.toInfo(dev, now);
       }
     }
     return undefined;
   }
 
   revoke(deviceId: string): void {
-    const all = this.readAll();
-    const next = all.filter((d) => d.id !== deviceId);
-    if (next.length === all.length) {
+    const contents = this.readFile();
+    const next = contents.devices.filter((d) => d.id !== deviceId);
+    if (next.length === contents.devices.length) {
       throw new Error(`Device not found: ${deviceId}`);
     }
-    this.writeAll(next);
+    this.writeFile({ ...contents, devices: next });
   }
 }

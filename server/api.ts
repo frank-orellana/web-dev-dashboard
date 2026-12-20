@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  cookieMaxAgeSeconds,
   DEVICE_COOKIE_NAME,
   DeviceStore,
   extractBearerToken,
   getLanUrls,
   isLocalAddress,
   parseCookie,
+  validateLifetimeDays,
 } from './devices.ts';
 import type { ConsoleManager } from './processManager.ts';
 import type { CustomServiceDef, NetworkInfo, TrustedDeviceInfo } from './types.ts';
@@ -153,7 +155,8 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
           name: typeof body.name === 'string' ? body.name : undefined,
           userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
         });
-        const maxAge = 365 * 24 * 60 * 60;
+        // The cookie lasts as long as the device is trusted; the server checks expiry on every request too.
+        const maxAge = cookieMaxAgeSeconds(device.expiresAt);
         res.setHeader(
           'Set-Cookie',
           `${DEVICE_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
@@ -353,6 +356,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
           devices: devices.list(),
           challenges: devices.listActiveChallenges(),
           network: buildNetworkInfo(req, auth),
+          settings: { defaultLifetimeDays: devices.defaultLifetimeDays() },
         });
         return true;
       }
@@ -369,8 +373,36 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
+      // PATCH /console-api/devices/settings  { "defaultLifetimeDays": 30 | null }
+      if (method === 'PATCH' && path === '/devices/settings') {
+        const body = await readBody(req);
+        if (!('defaultLifetimeDays' in body)) {
+          sendJson(res, 400, { error: 'defaultLifetimeDays is required (a number of days, or null for never)' });
+          return true;
+        }
+        const settings = devices.setDefaultLifetimeDays(body.defaultLifetimeDays);
+        sendJson(res, 200, { settings });
+        return true;
+      }
+
+      // PATCH /console-api/devices/:id  { "name": "Lando's phone", "lifetimeDays": 7 | null }
       // DELETE /console-api/devices/:id
       const devMatch = /^\/devices\/([^/]+)$/.exec(path);
+      if (method === 'PATCH' && devMatch) {
+        const deviceId = decodeURIComponent(devMatch[1]);
+        const body = await readBody(req);
+        if (!('name' in body) && !('lifetimeDays' in body)) {
+          sendJson(res, 400, { error: 'Nothing to change: send name and/or lifetimeDays' });
+          return true;
+        }
+        // Check every value before the first write, so a bad lifetime does not leave a rename behind.
+        const lifetimeDays = 'lifetimeDays' in body ? validateLifetimeDays(body.lifetimeDays) : undefined;
+        let device: TrustedDeviceInfo | undefined;
+        if ('name' in body) device = devices.rename(deviceId, body.name);
+        if (lifetimeDays !== undefined) device = devices.setLifetime(deviceId, lifetimeDays);
+        sendJson(res, 200, { device, devices: devices.list() });
+        return true;
+      }
       if (method === 'DELETE' && devMatch) {
         const deviceId = decodeURIComponent(devMatch[1]);
         devices.revoke(deviceId);
