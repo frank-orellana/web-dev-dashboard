@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import QRCode from 'qrcode';
-import type { NetworkInfo, PairingChallenge, TrustedDeviceInfo } from '../../server/types.ts';
+import type {
+  AccessView,
+  EffectiveAccess,
+  NetworkInfo,
+  PairingChallenge,
+  TrustedDeviceInfo,
+} from '../../server/types.ts';
 import { consoleApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
 
@@ -13,6 +19,11 @@ const emit = defineEmits<{
 const AUTO_REFRESH_MS = 30_000;
 /** Lifetimes offered in the menus, in days. Null means the device never expires. */
 const LIFETIME_CHOICES: (number | null)[] = [1, 7, 30, 90, 365, null];
+/** Hosts that only reach this PC, and hosts that listen on every interface. */
+const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
+const ALL_INTERFACE_HOSTS = ['0.0.0.0', '::'];
+/** Time given to the console to start again before the browser follows it to its new address. */
+const RESTART_WAIT_MS = 2500;
 
 const devices = ref<TrustedDeviceInfo[]>([]);
 const defaultLifetime = ref<number | null>(7);
@@ -27,6 +38,17 @@ const lastUpdated = ref<number | null>(null);
 const refreshing = ref(false);
 const editingId = ref('');
 const editName = ref('');
+
+const access = ref<AccessView | null>(null);
+const accessLan = ref(false);
+const accessTls = ref(false);
+const accessCert = ref('');
+const accessKey = ref('');
+const savingAccess = ref(false);
+const restarting = ref(false);
+
+/** Only the computer that runs the console may change devices, network access and folders. */
+const isHost = computed(() => network.value?.isLocalClient === true);
 
 /** Bumped when a pairing code is created. A list fetched before that must not drop the new code. */
 let challengeVersion = 0;
@@ -56,6 +78,11 @@ const defaultChoices = computed<(number | null)[]>(() => {
   if (!list.includes(defaultLifetime.value)) list.splice(list.length - 1, 0, defaultLifetime.value);
   return list;
 });
+
+/** A saved setting that an environment variable overrides has no effect; say so next to the form. */
+const accessOverridden = computed(
+  () => !!access.value && (access.value.pending.hostOverridden || access.value.pending.tlsOverridden),
+);
 
 watch(
   directPairUrl,
@@ -95,7 +122,8 @@ async function load() {
     devices.value = res.devices;
     network.value = res.network;
     defaultLifetime.value = res.settings.defaultLifetimeDays;
-    if (version === challengeVersion) {
+    // Paired devices get the challenges without their codes, so only the host keeps one on screen.
+    if (version === challengeVersion && isHost.value) {
       // The server lists only codes that are still valid. Drop the one on screen once it is gone.
       const current = activeChallenge.value;
       if (current) {
@@ -215,6 +243,66 @@ function lifetimeStatus(dev: TrustedDeviceInfo): string {
   return t.devices.expiresOn(formatDate(dev.expiresAt));
 }
 
+function applyAccess(view: AccessView) {
+  access.value = view;
+  accessLan.value = view.settings.lan;
+  accessTls.value = view.settings.tls.enabled;
+  accessCert.value = view.settings.tls.certFile ?? '';
+  accessKey.value = view.settings.tls.keyFile ?? '';
+}
+
+async function loadAccess() {
+  try {
+    applyAccess(await consoleApi.getAccess());
+  } catch (err) {
+    emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+async function saveAccess() {
+  savingAccess.value = true;
+  try {
+    const view = await consoleApi.updateAccess({
+      lan: accessLan.value,
+      tls: {
+        enabled: accessTls.value,
+        certFile: accessCert.value.trim() || null,
+        keyFile: accessKey.value.trim() || null,
+      },
+    });
+    applyAccess(view);
+    emit('notice', 'ok', t.devices.accessSaved);
+  } catch (err) {
+    emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  } finally {
+    savingAccess.value = false;
+  }
+}
+
+/** Restarts the console with the saved settings, then opens it at the address those settings use. */
+async function restartNow() {
+  restarting.value = true;
+  try {
+    await consoleApi.restartConsole();
+    const protocol = access.value?.pending.protocol ?? 'http';
+    const port = network.value?.port;
+    setTimeout(() => {
+      window.location.href = `${protocol}://${window.location.hostname}:${port}/`;
+    }, RESTART_WAIT_MS);
+  } catch (err) {
+    restarting.value = false;
+    emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+function describeAccess(e: EffectiveAccess): string {
+  let where: string;
+  if (LOOPBACK_HOSTS.includes(e.host)) where = t.devices.accessThisPc;
+  else if (ALL_INTERFACE_HOSTS.includes(e.host)) where = t.devices.accessAll(network.value?.port ?? 0);
+  else where = e.host;
+  return `${where} · ${e.protocol === 'https' ? t.devices.accessHttps : t.devices.accessHttp}`;
+}
+
 async function copyText(key: string, value: string) {
   try {
     await navigator.clipboard.writeText(value);
@@ -235,8 +323,10 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString();
 }
 
-onMounted(() => {
-  void load();
+onMounted(async () => {
+  await load();
+  // Network settings are read once, not on every device refresh, so edits in the form are not overwritten.
+  if (isHost.value) await loadAccess();
 });
 
 onUnmounted(() => {
@@ -250,12 +340,66 @@ onUnmounted(() => {
       <div>
         <h1>{{ t.devices.title }}</h1>
         <p class="lede">{{ t.devices.lede }}</p>
+        <p v-if="network && !isHost" class="small muted">{{ t.devices.hostOnly }}</p>
       </div>
     </div>
 
-    <div class="card">
+    <div v-if="isHost && access" class="card">
+      <div class="spread">
+        <h3>{{ t.devices.accessTitle }}</h3>
+        <span class="small muted">
+          {{ t.devices.accessRunning }}: {{ describeAccess(access.running) }}
+        </span>
+      </div>
+      <p class="small muted">{{ t.devices.accessLede }}</p>
+      <p v-if="accessOverridden" class="small" style="color: var(--warn)">{{ t.devices.accessOverridden }}</p>
+
+      <form class="stack" style="gap: 10px; margin-top: 8px" @submit.prevent="saveAccess">
+        <div>
+          <label class="row small">
+            <input v-model="accessLan" type="checkbox" />
+            <span>{{ t.devices.accessLan }}</span>
+          </label>
+          <p class="small muted" style="margin: 2px 0 0 24px">{{ t.devices.accessLanHint }}</p>
+        </div>
+
+        <div>
+          <label class="row small">
+            <input v-model="accessTls" type="checkbox" />
+            <span>{{ t.devices.accessTls }}</span>
+          </label>
+          <p class="small muted" style="margin: 2px 0 0 24px">{{ t.devices.accessTlsHint }}</p>
+        </div>
+
+        <div v-if="accessTls" class="row" style="align-items: flex-end">
+          <label class="field grow">
+            {{ t.devices.certFile }}
+            <input v-model="accessCert" type="text" />
+          </label>
+          <label class="field grow">
+            {{ t.devices.keyFile }}
+            <input v-model="accessKey" type="text" />
+          </label>
+        </div>
+
+        <div class="row">
+          <button class="primary" type="submit" :disabled="savingAccess">
+            {{ savingAccess ? t.devices.saving : t.devices.saveAccess }}
+          </button>
+        </div>
+      </form>
+
+      <div v-if="access.restartRequired" class="row" style="margin-top: 10px">
+        <span class="small" style="color: var(--warn)">{{ t.devices.restartNeeded }}</span>
+        <button class="sm" type="button" :disabled="restarting" @click="restartNow">
+          {{ restarting ? t.devices.restartingNow : t.devices.restartNow }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="network?.lanEnabled" class="card">
       <h3>{{ t.devices.lanTitle }}</h3>
-      <p v-if="!network?.lanUrls.length" class="small muted">{{ t.devices.lanEmpty }}</p>
+      <p v-if="!network.lanUrls.length" class="small muted">{{ t.devices.lanEmpty }}</p>
       <div v-else class="stack" style="gap: 8px">
         <div v-for="url in network.lanUrls" :key="url" class="row">
           <code class="cmd-code">{{ url }}</code>
@@ -266,7 +410,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <form class="card" @submit.prevent="generate">
+    <form v-if="isHost && network?.lanEnabled" class="card" @submit.prevent="generate">
       <h3>{{ t.devices.pairTitle }}</h3>
       <div class="row" style="align-items: flex-end">
         <label class="field grow" style="max-width: 320px">
@@ -316,8 +460,11 @@ onUnmounted(() => {
         </div>
       </div>
     </form>
+    <div v-else-if="isHost" class="card">
+      <p class="small muted">{{ t.devices.lanOffHint }}</p>
+    </div>
 
-    <div class="card">
+    <div v-if="isHost" class="card">
       <h3>{{ t.devices.defaultTitle }}</h3>
       <p class="small muted">{{ t.devices.defaultLede }}</p>
       <label class="field small" style="max-width: 320px">
@@ -358,7 +505,7 @@ onUnmounted(() => {
                 {{ t.devices.thisDevice }}
               </span>
             </div>
-            <div class="row">
+            <div v-if="isHost" class="row">
               <button
                 v-if="editingId !== dev.id"
                 class="sm"
@@ -374,7 +521,7 @@ onUnmounted(() => {
           </div>
 
           <form
-            v-if="editingId === dev.id"
+            v-if="isHost && editingId === dev.id"
             class="row"
             style="margin-top: 8px; align-items: flex-end"
             @submit.prevent="saveRename(dev)"
@@ -398,7 +545,7 @@ onUnmounted(() => {
             </span>
           </div>
 
-          <div class="row" style="margin-top: 8px">
+          <div v-if="isHost" class="row" style="margin-top: 8px">
             <select
               class="sm"
               :aria-label="t.devices.lifetimeLabel"
