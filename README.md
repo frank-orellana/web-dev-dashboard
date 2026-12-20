@@ -20,16 +20,27 @@ Phones and tablets on the same Wi-Fi can open it once they are paired.
 Node.js 22.18 or newer is needed, because the server runs its TypeScript directly.
 
 ```sh
-pnpm exec web-dev-dashboard     # from the project's folder, then open http://localhost:5190
+npm install        # once, in the dashboard's folder
+npm run serve      # then open http://localhost:5190
 ```
 
-The dashboard manages the folder you start it from, or the folder named by `CONSOLE_ROOT`. The
-browser UI is built into `dist/`, so run `pnpm build:app` in the dashboard's own folder after you
-change the UI.
+The dashboard manages the folder named by `CONSOLE_ROOT`, or its own folder when that is not set.
+To manage another project, set `CONSOLE_ROOT` first:
 
-If the folder is the dashboard's own folder (for example `pnpm serve` or `pnpm dev` in this
-repository), the dashboard lists itself as a service. It shows as running, with an Open button,
-because it is the process serving the page. Restart or stop it from the header.
+```sh
+CONSOLE_ROOT=/path/to/project npm run serve               # macOS, Linux
+```
+
+```powershell
+$env:CONSOLE_ROOT = "C:\path\to\project"; npm run serve   # Windows PowerShell
+```
+
+The browser UI is built into `dist/`. After you change anything under `src/`, run
+`npm run build:app` so the server shows the change.
+
+When the managed folder is the dashboard's own folder, the dashboard lists itself as a service. It
+shows as running, with an Open button, because it is the process serving the page. Restart or stop
+it from the header.
 
 ## Pair a phone or tablet
 
@@ -144,6 +155,9 @@ port when that is not the default.
 | `CONSOLE_DEVICES` | `~/.web-dev-dashboard/devices.json` | Paired devices. |
 
 ## Develop it
+
+The repository uses pnpm (see `packageManager` in `package.json`). The commands below are the
+contributor workflow; the instructions above use npm.
 
 ```sh
 pnpm install
