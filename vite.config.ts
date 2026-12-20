@@ -48,7 +48,7 @@ export default defineConfig({
   root: consoleRoot,
   plugins: [vue(), consoleApiPlugin()],
   server: {
-    host: true,
+    host: '127.0.0.1',
     port: consolePort,
     fs: { allow: [repoRoot] },
   },

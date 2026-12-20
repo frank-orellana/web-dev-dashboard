@@ -260,6 +260,7 @@ function discoverToolDirs(dir: string, pm: 'pnpm' | 'npm' | 'yarn', relDirs: str
 export interface SelfConsole {
   root: string;
   port: number;
+  protocol?: 'http' | 'https';
 }
 
 /** True when two folder paths name the same place on this computer (case and slashes ignored). */
@@ -273,6 +274,7 @@ function consoleServiceDef(
   pm: 'pnpm' | 'npm' | 'yarn',
   scripts: Record<string, string>,
   port: number,
+  protocol: 'http' | 'https' = 'http',
 ): ServiceDef {
   // The script that starts this console, when the package has one; the UI shows it as the command.
   const launcher = scripts.serve ? runPrefix(pm, 'serve') : scripts.dev ? runPrefix(pm, 'dev') : '';
@@ -284,7 +286,7 @@ function consoleServiceDef(
       'The developer console serving this page. It is already running, so restart or stop it from the header.',
     command: launcher,
     cwd: env.path,
-    url: `http://localhost:${port}`,
+    url: `${protocol}://localhost:${port}`,
     port,
   };
 }
@@ -306,7 +308,7 @@ export function discoverServices(env: EnvironmentRecord, self?: SelfConsole): Se
   const runsThisConsole = Boolean(self && isSameFolder(dir, self.root));
 
   if (self && runsThisConsole) {
-    services.push(consoleServiceDef(env, pm, scripts, self.port));
+    services.push(consoleServiceDef(env, pm, scripts, self.port, self.protocol ?? 'http'));
   }
 
   if (manifest?.services?.length) {

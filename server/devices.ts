@@ -61,14 +61,14 @@ export function isLocalRequest(remoteAddress: string | undefined, host: string |
   return isLocalAddress(remoteAddress) && isLocalHostHeader(host);
 }
 
-export function getLanUrls(port: number): string[] {
+export function getLanUrls(port: number, protocol: 'http' | 'https' = 'http'): string[] {
   const nets = networkInterfaces();
   const urls: string[] = [];
   for (const entries of Object.values(nets)) {
     if (!entries) continue;
     for (const net of entries) {
       if (net.family === 'IPv4' && !net.internal) {
-        urls.push(`http://${net.address}:${port}`);
+        urls.push(`${protocol}://${net.address}:${port}`);
       }
     }
   }

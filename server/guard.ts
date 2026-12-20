@@ -2,6 +2,7 @@
 // or a device paired with the developer console. Tools import it as `web-dev-dashboard/guard`. The console's cookie is set for the host, not its port, so
 // the browser sends it to the other tools too; they check it against the same list of devices.
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { savedProtocol } from './access.ts';
 import {
   DEVICE_COOKIE_NAME, DeviceStore, extractBearerToken, isLocalRequest, parseCookie,
 } from './devices.ts';
@@ -24,7 +25,7 @@ export function allowDevice(req: IncomingMessage, res: ServerResponse, store: De
     } catch {
       // malformed Host header: fall back to localhost
     }
-    res.writeHead(302, { Location: `http://${host}:${CONSOLE_PORT}/` });
+    res.writeHead(302, { Location: `${savedProtocol()}://${host}:${CONSOLE_PORT}/` });
     res.end();
   } else {
     res.writeHead(401, { 'Content-Type': 'application/json' });

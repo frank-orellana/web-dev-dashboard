@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { TLSSocket } from 'node:tls';
+import { type AccessController, type EffectiveAccess, resolveAccess } from './access.ts';
 import { PairingLimiter } from './pairingLimit.ts';
 import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
 import { setBaseHeaders } from './security.ts';
@@ -22,7 +24,12 @@ export interface ConsoleApiOptions {
   onStop?: () => Promise<void> | void;
   /** For testing: override client address detection. */
   getRemoteAddress?: (req: IncomingMessage) => string | undefined;
+  /** Network access settings. Without it, the console behaves as if LAN access were on and plain HTTP. */
+  access?: AccessController;
 }
+
+/** The access a console without settings runs with: every interface, plain HTTP. */
+const UNSET_ACCESS: EffectiveAccess = resolveAccess({ lan: true, tls: { enabled: false } }, {});
 
 /**
  * Actions that decide what the console trusts or runs: pairing and device management, registered
@@ -36,6 +43,7 @@ function isHostOnlyRoute(method: string, path: string): boolean {
   if (method === 'POST' && path === '/environments') return true;
   if ((method === 'PATCH' || method === 'DELETE') && /^\/environments\/[^/]+$/.test(path)) return true;
   if (method === 'POST' && (path === '/console/restart' || path === '/console/stop')) return true;
+  if (path === '/access') return true;
   return false;
 }
 
@@ -139,9 +147,12 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
     auth: { isLocal: boolean; device?: TrustedDeviceInfo },
   ): NetworkInfo {
     const port = resolvePort(req, options.port);
+    const running = options.access?.running ?? UNSET_ACCESS;
     return {
       port,
-      lanUrls: getLanUrls(port),
+      lanUrls: running.lanEnabled ? getLanUrls(port, running.protocol) : [],
+      lanEnabled: running.lanEnabled,
+      protocol: running.protocol,
       isLocalClient: auth.isLocal,
       currentDeviceId: auth.device?.id,
     };
@@ -204,9 +215,11 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         const { device, rawToken } = redeemed;
         // The cookie lasts as long as the device is trusted; the server checks expiry on every request too.
         const maxAge = cookieMaxAgeSeconds(device.expiresAt);
+        // Over HTTPS the cookie is sent only on HTTPS requests. Over plain HTTP it cannot be marked Secure.
+        const secure = (req.socket as TLSSocket).encrypted === true ? '; Secure' : '';
         res.setHeader(
           'Set-Cookie',
-          `${DEVICE_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
+          `${DEVICE_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`,
         );
         // Return token once at pairing time so non-browser apps/agents can use Authorization: Bearer <token>.
         sendJson(res, 200, { ok: true, device, token: rawToken });
@@ -402,6 +415,27 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
             // ignore stop errors after response has flushed
           });
         }, 150).unref();
+        return true;
+      }
+
+      // GET /console-api/access — network access settings, what is running, and what a restart would use
+      if (method === 'GET' && path === '/access') {
+        if (!options.access) {
+          sendJson(res, 501, { error: 'Network access settings are not available in this server mode' });
+          return true;
+        }
+        sendJson(res, 200, options.access.describe());
+        return true;
+      }
+
+      // PATCH /console-api/access  { "lan": true, "tls": { "enabled": true, "certFile": "...", "keyFile": "..." } }
+      if (method === 'PATCH' && path === '/access') {
+        if (!options.access) {
+          sendJson(res, 501, { error: 'Network access settings are not available in this server mode' });
+          return true;
+        }
+        const body = await readBody(req);
+        sendJson(res, 200, options.access.update(body));
         return true;
       }
 

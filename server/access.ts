@@ -1,0 +1,185 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { createSecureContext } from 'node:tls';
+import { writePrivateFile } from './security.ts';
+
+/**
+ * Network access: which address the console listens on, and whether it serves HTTPS.
+ *
+ * The default is this PC only (127.0.0.1, plain HTTP). Devices on the network are allowed when the
+ * host turns on network access in the Devices tab. HTTPS needs a certificate and its private key.
+ * Environment variables override the saved settings for a headless run: CONSOLE_HOST sets the
+ * address, and CONSOLE_TLS_CERT with CONSOLE_TLS_KEY turn HTTPS on.
+ */
+export interface TlsSettings {
+  enabled: boolean;
+  certFile?: string;
+  keyFile?: string;
+}
+
+export interface AccessSettings {
+  lan: boolean;
+  tls: TlsSettings;
+}
+
+export interface EffectiveAccess {
+  host: string;
+  lanEnabled: boolean;
+  protocol: 'http' | 'https';
+  /** The certificate and key the server uses, when HTTPS is on. */
+  tls?: { certFile: string; keyFile: string };
+  hostOverridden: boolean;
+  tlsOverridden: boolean;
+}
+
+export const DEFAULT_ACCESS: AccessSettings = { lan: false, tls: { enabled: false } };
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+export function defaultAccessPath(): string {
+  if (process.env.CONSOLE_ACCESS) return resolve(process.env.CONSOLE_ACCESS);
+  return join(homedir(), '.web-dev-dashboard', 'access.json');
+}
+
+/** Checks that HTTPS can start: both files are set, exist, and form a matching certificate and key. */
+export function validateTls(tls: { certFile?: string; keyFile?: string }): void {
+  if (!tls.certFile || !tls.keyFile) {
+    throw new Error('HTTPS needs a certificate file and a private key file');
+  }
+  for (const file of [tls.certFile, tls.keyFile]) {
+    if (!existsSync(file)) throw new Error(`File not found: ${file}`);
+  }
+  try {
+    createSecureContext({ cert: readFileSync(tls.certFile), key: readFileSync(tls.keyFile) });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(`The certificate and the private key do not match or cannot be read: ${reason}`);
+  }
+}
+
+/** The address and protocol a console started with these settings and environment would use. */
+export function resolveAccess(settings: AccessSettings, env: NodeJS.ProcessEnv): EffectiveAccess {
+  const envTlsCert = env.CONSOLE_TLS_CERT;
+  const envTlsKey = env.CONSOLE_TLS_KEY;
+  let tls: EffectiveAccess['tls'];
+  let tlsOverridden = false;
+  if (envTlsCert || envTlsKey) {
+    tlsOverridden = true;
+    if (envTlsCert && envTlsKey) tls = { certFile: resolve(envTlsCert), keyFile: resolve(envTlsKey) };
+  } else if (settings.tls.enabled && settings.tls.certFile && settings.tls.keyFile) {
+    tls = { certFile: settings.tls.certFile, keyFile: settings.tls.keyFile };
+  }
+
+  const hostOverridden = Boolean(env.CONSOLE_HOST);
+  const host = env.CONSOLE_HOST || (settings.lan ? '0.0.0.0' : '127.0.0.1');
+  return {
+    host,
+    lanEnabled: !LOOPBACK_HOSTS.has(host),
+    protocol: tls ? 'https' : 'http',
+    tls,
+    hostOverridden,
+    tlsOverridden,
+  };
+}
+
+function readSettings(filePath: string): AccessSettings {
+  try {
+    if (!existsSync(filePath)) return { ...DEFAULT_ACCESS, tls: { ...DEFAULT_ACCESS.tls } };
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<AccessSettings>;
+    const tls: Partial<TlsSettings> = parsed.tls ?? {};
+    return {
+      lan: parsed.lan === true,
+      tls: {
+        enabled: tls.enabled === true,
+        certFile: typeof tls.certFile === 'string' ? tls.certFile : undefined,
+        keyFile: typeof tls.keyFile === 'string' ? tls.keyFile : undefined,
+      },
+    };
+  } catch {
+    return { ...DEFAULT_ACCESS, tls: { ...DEFAULT_ACCESS.tls } };
+  }
+}
+
+/** Reads the protocol a console started now would serve. Used by tools that link to the console. */
+export function savedProtocol(filePath = defaultAccessPath(), env: NodeJS.ProcessEnv = process.env): 'http' | 'https' {
+  return resolveAccess(readSettings(filePath), env).protocol;
+}
+
+export interface AccessView {
+  settings: AccessSettings;
+  /** What this console is running with. */
+  running: EffectiveAccess;
+  /** What a restart would use, given the saved settings. */
+  pending: EffectiveAccess;
+  restartRequired: boolean;
+}
+
+/**
+ * Keeps the saved access settings and reports what is running. A change takes effect on restart.
+ * Settings are checked before they are written, so a bad change leaves the file as it was.
+ */
+export class AccessController {
+  private readonly filePath: string;
+  private readonly env: NodeJS.ProcessEnv;
+  readonly running: EffectiveAccess;
+
+  constructor(filePath: string = defaultAccessPath(), env: NodeJS.ProcessEnv = process.env) {
+    this.filePath = filePath;
+    this.env = env;
+    this.running = resolveAccess(readSettings(filePath), env);
+  }
+
+  settings(): AccessSettings {
+    return readSettings(this.filePath);
+  }
+
+  describe(): AccessView {
+    const pending = resolveAccess(this.settings(), this.env);
+    return {
+      settings: this.settings(),
+      running: this.running,
+      pending,
+      restartRequired: !sameAccess(this.running, pending),
+    };
+  }
+
+  /** Applies a change from the request body. Throws with a readable message when it is not valid. */
+  update(body: Record<string, unknown>): AccessView {
+    const current = this.settings();
+    const next: AccessSettings = { lan: current.lan, tls: { ...current.tls } };
+
+    if ('lan' in body) {
+      if (typeof body.lan !== 'boolean') throw new Error('lan must be true or false');
+      next.lan = body.lan;
+    }
+    if ('tls' in body) {
+      const tls = body.tls;
+      if (!tls || typeof tls !== 'object' || Array.isArray(tls)) throw new Error('tls must be an object');
+      const t = tls as Record<string, unknown>;
+      if ('enabled' in t) {
+        if (typeof t.enabled !== 'boolean') throw new Error('tls.enabled must be true or false');
+        next.tls.enabled = t.enabled;
+      }
+      for (const key of ['certFile', 'keyFile'] as const) {
+        if (!(key in t)) continue;
+        const value = t[key];
+        if (value !== null && typeof value !== 'string') throw new Error(`tls.${key} must be a path or null`);
+        next.tls[key] = value ? value.trim() : undefined;
+      }
+    }
+
+    if (next.tls.enabled && !envTlsOverrides(this.env)) validateTls(next.tls);
+    mkdirSync(dirname(this.filePath), { recursive: true });
+    writePrivateFile(this.filePath, `${JSON.stringify(next, null, 2)}\n`);
+    return this.describe();
+  }
+}
+
+function envTlsOverrides(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(env.CONSOLE_TLS_CERT && env.CONSOLE_TLS_KEY);
+}
+
+function sameAccess(a: EffectiveAccess, b: EffectiveAccess): boolean {
+  return a.host === b.host && a.protocol === b.protocol && a.tls?.certFile === b.tls?.certFile && a.tls?.keyFile === b.tls?.keyFile;
+}

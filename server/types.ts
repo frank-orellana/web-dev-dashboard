@@ -204,7 +204,12 @@ export interface PairingChallenge {
 
 export interface NetworkInfo {
   port: number;
+  /** Addresses other devices can open. Empty unless network access is on. */
   lanUrls: string[];
+  /** True when devices on the network can reach the console (network access is on). */
+  lanEnabled: boolean;
+  /** The protocol the console serves: https when TLS is on. */
+  protocol: 'http' | 'https';
   isLocalClient: boolean;
   currentDeviceId?: string;
 }

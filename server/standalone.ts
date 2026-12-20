@@ -2,10 +2,12 @@
 // Detached standalone server for the developer console.
 // Serves the built UI from dist/ and the /console-api/* endpoints without Vite.
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import { dirname, extname, resolve, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AccessController, validateTls } from './access.ts';
 import { createConsoleApiHandler } from './api.ts';
 import { DeviceStore, getLanUrls } from './devices.ts';
 import { ConsoleManager } from './processManager.ts';
@@ -31,7 +33,6 @@ const selfScript = fileURLToPath(import.meta.url);
 const distDir = resolve(consoleDir, 'dist');
 // The workspace the console manages: CONSOLE_ROOT, or the folder it was started from.
 const defaultRepoRoot = resolve(process.env.CONSOLE_ROOT || process.cwd());
-const HOST = process.env.CONSOLE_HOST || '0.0.0.0';
 const PORT = Number(process.env.CONSOLE_PORT || process.env.PORT) || 5190;
 
 const MIME: Record<string, string> = {
@@ -44,11 +45,23 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+// Network access: this PC only over HTTP unless the host has turned on LAN access or HTTPS.
+const access = new AccessController();
+const running = access.running;
+if (running.tls) {
+  try {
+    validateTls(running.tls);
+  } catch (err) {
+    console.error(`Cannot start the console with HTTPS: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+}
+
 const store = new EnvironmentStore(defaultRepoRoot);
 const devices = new DeviceStore();
-const manager = new ConsoleManager(store, { self: { root: consoleDir, port: PORT } });
+const manager = new ConsoleManager(store, { self: { root: consoleDir, port: PORT, protocol: running.protocol } });
 
-let server: http.Server;
+let server: http.Server | https.Server;
 
 const restartSelf = async () => {
   console.log('Restarting the developer console...');
@@ -67,11 +80,12 @@ const restartSelf = async () => {
 const handleApi = createConsoleApiHandler(manager, {
   devices,
   port: PORT,
+  access,
   onRestart: restartSelf,
   onStop: () => shutdown(),
 });
 
-server = http.createServer(async (req, res) => {
+const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
   if (await handleApi(req, res)) return;
 
   setBaseHeaders(res);
@@ -108,12 +122,23 @@ server = http.createServer(async (req, res) => {
   createReadStream(filePath)
     .on('error', () => { if (!res.headersSent) res.statusCode = 500; res.end(); })
     .pipe(res);
-});
+};
 
-server.listen(PORT, HOST, () => {
-  console.log(`Developer console listening at http://localhost:${PORT}`);
-  for (const url of getLanUrls(PORT)) {
-    console.log(`LAN (trusted devices): ${url}`);
+server = running.tls
+  ? https.createServer(
+      { cert: readFileSync(running.tls.certFile), key: readFileSync(running.tls.keyFile) },
+      handleRequest,
+    )
+  : http.createServer(handleRequest);
+
+server.listen(PORT, running.host, () => {
+  console.log(`Developer console listening at ${running.protocol}://localhost:${PORT}`);
+  if (running.lanEnabled) {
+    for (const url of getLanUrls(PORT, running.protocol)) {
+      console.log(`LAN (trusted devices): ${url}`);
+    }
+  } else {
+    console.log('Only this PC can reach the console. Turn on network access in the Devices tab to pair phones.');
   }
   console.log(`Primary workspace: ${defaultRepoRoot}`);
 });
