@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import {
+  dashboardTitle,
   detectPackageManager,
   discoverScripts,
   discoverServices,
@@ -854,6 +855,7 @@ export class DashboardManager {
 
     return {
       updatedAt: Date.now(),
+      title: dashboardTitle(this.store.primaryRoot, this.self),
       primaryEnvId: 'primary',
       environments,
     };

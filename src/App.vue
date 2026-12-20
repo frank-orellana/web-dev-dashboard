@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type {
   DashboardStateSnapshot,
   CustomServiceDef,
@@ -19,6 +19,14 @@ import { i18n, t } from './i18n/index.ts';
 type Tab = 'apps' | 'commands' | 'environments' | 'devices';
 
 const state = ref<DashboardStateSnapshot | null>(null);
+/** The browser tab: the title the server computed for the primary workspace (see dashboardTitle). */
+watch(
+  () => state.value?.title,
+  (title) => {
+    document.title = title || 'Dev Dashboard';
+  },
+  { immediate: true },
+);
 /** Only the computer that runs the dashboard may restart or stop it, or change folders. */
 const isHost = computed(() => state.value?.network?.isLocalClient ?? false);
 const activeEnvId = ref('primary');

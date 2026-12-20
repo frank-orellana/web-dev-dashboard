@@ -448,3 +448,18 @@ export function inferEnvironmentName(dirPath: string): string {
   const pkg = readJson<PkgJson>(join(dirPath, 'package.json'));
   return pkg?.name || basename(dirPath) || dirPath;
 }
+
+/** The dashboard's name: the browser tab title when it runs in its own folder, and the suffix for other projects. */
+export const DASHBOARD_TITLE = 'Dev Dashboard';
+
+/**
+ * The browser tab title for the primary workspace. A `title` in its dev-dashboard.json wins. The dashboard's own
+ * folder gets DASHBOARD_TITLE. Any other project gets "<project name> - Dev Dashboard".
+ */
+export function dashboardTitle(root: string, self?: SelfDashboard): string {
+  const manifest = loadManifest(root);
+  const custom = typeof manifest?.title === 'string' ? manifest.title.trim() : '';
+  if (custom) return custom.slice(0, 120);
+  if (self && isSameFolder(root, self.root)) return DASHBOARD_TITLE;
+  return `${inferEnvironmentName(root)} - ${DASHBOARD_TITLE}`;
+}

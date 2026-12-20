@@ -76,7 +76,7 @@ With HTTPS on, the pairing cookie gets the `Secure` attribute, so browsers send 
 |---|---|
 | `GET /dashboard-api` | Returns a compact JSON index of available endpoints. |
 | `GET /dashboard-api/health` (alias `/ping`) | Fast liveness check: `{ ok, pid, port, uptimeMs, primaryEnvId, environments[] }`. |
-| `GET /dashboard-api/state` | Full snapshot of all environments, services, scripts, and network info. |
+| `GET /dashboard-api/state` | Full snapshot: the browser tab `title`, all environments, services, scripts, and network info. |
 | `POST /dashboard-api/health/refresh` | Forces an immediate HTTP + listening-port probe across all environments. |
 
 ### Services (compact status, ensure, start, stop, restart)

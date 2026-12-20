@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   classifyScript,
+  dashboardTitle,
   discoverScripts,
   discoverServices,
   loadManifest,
@@ -241,4 +242,44 @@ test('classifyExternalOrigin distinguishes this environment from other environme
   assert.deepEqual(classifyExternalOrigin(undefined, 'C:\\dev\\main-app', envs), {
     origin: 'unknown',
   });
+});
+
+test('dashboardTitle: other projects get "<name> - Dev Dashboard", the dashboard\'s own folder gets "Dev Dashboard"', () => {
+  const shop = makeProject({ 'package.json': JSON.stringify({ name: '@acme/shop' }) });
+  const self = makeProject({ 'package.json': JSON.stringify({ name: 'web-dev-dashboard' }) });
+  const bare = makeProject({});
+  try {
+    assert.equal(dashboardTitle(shop.dir), '@acme/shop - Dev Dashboard');
+    assert.equal(dashboardTitle(self.dir, { root: self.dir, port: 5190 }), 'Dev Dashboard');
+    // No package.json name: the folder name is the project name.
+    assert.equal(dashboardTitle(bare.dir), `${bare.dir.split(/[\\/]/).pop()} - Dev Dashboard`);
+  } finally {
+    shop.cleanup();
+    self.cleanup();
+    bare.cleanup();
+  }
+});
+
+test('dashboardTitle: a title in dev-dashboard.json replaces the default, trimmed and capped at 120 characters', () => {
+  const custom = makeProject({
+    'package.json': JSON.stringify({ name: 'shop' }),
+    'dev-dashboard.json': JSON.stringify({ title: '  Shop admin  ' }),
+  });
+  const long = makeProject({
+    'dev-dashboard.json': JSON.stringify({ title: 'x'.repeat(200) }),
+  });
+  const notText = makeProject({
+    'package.json': JSON.stringify({ name: 'shop' }),
+    'dev-dashboard.json': JSON.stringify({ title: 42 }),
+  });
+  try {
+    assert.equal(dashboardTitle(custom.dir, { root: custom.dir, port: 5190 }), 'Shop admin');
+    assert.equal(dashboardTitle(long.dir).length, 120);
+    // A non-text title is ignored, so the default applies.
+    assert.equal(dashboardTitle(notText.dir), 'shop - Dev Dashboard');
+  } finally {
+    custom.cleanup();
+    long.cleanup();
+    notText.cleanup();
+  }
 });

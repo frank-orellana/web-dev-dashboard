@@ -129,6 +129,8 @@ export interface ManifestServiceDef {
 
 export interface DevDashboardManifest {
   $schema?: string;
+  /** The browser tab title, replacing the default "<project name> - Dev Dashboard". */
+  title?: string;
   services?: ManifestServiceDef[];
   /** Folders (relative to the project) whose sub-folders with a `dev` script are listed as tool apps. */
   toolsDirs?: string[];
@@ -249,6 +251,8 @@ export interface AccessView {
 
 export interface DashboardStateSnapshot {
   updatedAt: number;
+  /** The browser tab title for this dashboard (see dashboardTitle in discovery.ts). */
+  title: string;
   primaryEnvId: string;
   environments: EnvironmentSnapshot[];
   network?: NetworkInfo;

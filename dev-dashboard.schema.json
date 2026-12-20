@@ -7,6 +7,11 @@
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
+    "title": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "The browser tab title. Without it the tab says \"<project name> - Dev Dashboard\", or \"Dev Dashboard\" when the dashboard runs in its own folder."
+    },
     "toolsDirs": {
       "type": "array",
       "description": "Relative directories containing sibling tool packages with their own package.json dev script (e.g. [\"apps/tools\"]).",
