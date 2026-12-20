@@ -15,6 +15,19 @@ Phones and tablets on the same Wi-Fi can open it once they are paired.
   see which copy is running.
 - **Devices:** pair a phone or tablet with a QR code or a six-digit code, and revoke it later.
 
+## Set it up with an AI agent
+
+Ask your AI coding agent to set the dashboard up for your project. From the project's folder, paste:
+
+> Set up web-dev-dashboard for this project. Follow the instructions at
+> https://github.com/frank-orellana/web-dev-dashboard/blob/main/docs/for-agents.md
+
+The agent clones the dashboard into a folder of its own, starts it for the project, and checks what it
+finds. It asks you before it pairs a device or changes who can connect.
+
+Agents that call the dashboard's HTTP API read [API.md](API.md). Agents that change the dashboard's
+own code read [AGENTS.md](AGENTS.md).
+
 ## Run it
 
 Node.js 22.18 or newer is needed, because the server runs its TypeScript directly.
