@@ -333,6 +333,11 @@ export class DeviceStore {
     return undefined;
   }
 
+  /** True while the device is listed and has not expired. */
+  isTrusted(deviceId: string, now = Date.now()): boolean {
+    return this.readFile().devices.some((d) => d.id === deviceId && !isExpired(d.expiresAt, now));
+  }
+
   revoke(deviceId: string): void {
     const contents = this.readFile();
     const next = contents.devices.filter((d) => d.id !== deviceId);

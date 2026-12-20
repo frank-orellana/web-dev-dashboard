@@ -54,6 +54,8 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 }
 
 const MAX_BODY_BYTES = 512_000;
+/** How often a busy event stream checks that its device is still trusted (revoked elsewhere, or expired). */
+const STREAM_RECHECK_MS = 1000;
 
 function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -118,6 +120,8 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
   const devices = options.devices ?? new DeviceStore();
   const pairingLimit = new PairingLimiter();
   const startedAt = Date.now();
+  /** Open event streams of paired devices, so revoking a device can end them at once. */
+  const deviceStreams = new Set<{ deviceId: string | undefined; close: () => void }>();
 
   function remoteAddressOf(req: IncomingMessage): string {
     const address = options.getRemoteAddress ? options.getRemoteAddress(req) : req.socket.remoteAddress;
@@ -366,12 +370,38 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         res.setHeader('Connection', 'keep-alive');
         res.flushHeaders?.();
 
-        const writeEvent = (payload: unknown) => {
-          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        // A stream outlives the check made when it was opened, so a paired device is checked again as it goes.
+        const deviceId = auth.device?.id;
+        let checkedAt = Date.now();
+        let open = true;
+        let unsubscribe = () => {};
+        let heartbeat: ReturnType<typeof setInterval> | undefined;
+
+        const close = () => {
+          if (!open) return;
+          open = false;
+          clearInterval(heartbeat);
+          unsubscribe();
+          if (deviceId) deviceStreams.delete(stream);
+          res.end();
         };
+        const stillTrusted = () => {
+          if (!deviceId || Date.now() - checkedAt < STREAM_RECHECK_MS) return true;
+          checkedAt = Date.now();
+          return devices.isTrusted(deviceId);
+        };
+        const send = (frame: string) => {
+          if (!open) return;
+          if (stillTrusted()) res.write(frame);
+          else close();
+        };
+        const stream = { deviceId, close };
+        if (deviceId) deviceStreams.add(stream);
+
+        const writeEvent = (payload: unknown) => send(`data: ${JSON.stringify(payload)}\n\n`);
         writeEvent({ type: 'state', state: snapshotWithNet() });
 
-        const unsubscribe = manager.subscribe((ev) => {
+        unsubscribe = manager.subscribe((ev) => {
           if (ev.type === 'state') {
             writeEvent({
               type: 'state',
@@ -381,15 +411,10 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
             writeEvent(ev);
           }
         });
-        const heartbeat = setInterval(() => {
-          res.write(': ping\n\n');
-        }, 20_000);
+        heartbeat = setInterval(() => send(': ping\n\n'), 20_000);
         heartbeat.unref();
 
-        req.on('close', () => {
-          clearInterval(heartbeat);
-          unsubscribe();
-        });
+        req.on('close', close);
         return true;
       }
 
@@ -503,6 +528,9 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
       if (method === 'DELETE' && devMatch) {
         const deviceId = decodeURIComponent(devMatch[1]);
         devices.revoke(deviceId);
+        for (const stream of [...deviceStreams]) {
+          if (stream.deviceId === deviceId) stream.close();
+        }
         sendJson(res, 200, { devices: devices.list() });
         return true;
       }
