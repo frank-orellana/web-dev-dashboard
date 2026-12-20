@@ -4,14 +4,28 @@
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import http from 'node:http';
-import { extname, resolve, sep, join } from 'node:path';
+import { dirname, extname, resolve, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConsoleApiHandler } from './api.ts';
 import { DeviceStore, getLanUrls } from './devices.ts';
 import { ConsoleManager } from './processManager.ts';
 import { EnvironmentStore } from './store.ts';
 
-const consoleDir = fileURLToPath(new URL('..', import.meta.url));
+/**
+ * The folder that holds package.json. It is one level up from server/ in the repository, and two
+ * levels up from lib/server/ in the published package, so it is found rather than assumed.
+ */
+function findPackageRoot(start: string): string {
+  let dir = start;
+  while (!existsSync(join(dir, 'package.json'))) {
+    const parent = dirname(dir);
+    if (parent === dir) return resolve(start, '..');
+    dir = parent;
+  }
+  return dir;
+}
+
+const consoleDir = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
 const selfScript = fileURLToPath(import.meta.url);
 const distDir = resolve(consoleDir, 'dist');
 // The workspace the console manages: CONSOLE_ROOT, or the folder it was started from.
