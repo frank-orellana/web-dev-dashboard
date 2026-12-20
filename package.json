@@ -1,16 +1,21 @@
 {
-  "name": "console",
+  "name": "web-dev-dashboard",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Portable local developer console: manages dev/preview/tool servers, health checks, documented package.json scripts (via dev-console.json), LAN trusted devices, and other local environments.",
+  "description": "Local developer dashboard: starts and watches a project's dev, preview and tool servers, shows health and documented package.json scripts (configured by dev-console.json), pairs LAN devices, and manages other local checkouts.",
   "bin": {
-    "dev-console": "./server/standalone.ts"
+    "web-dev-dashboard": "./server/standalone.ts"
+  },
+  "exports": {
+    "./guard": "./server/guard.ts",
+    "./dev-console.schema.json": "./dev-console.schema.json"
   },
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "build:app": "vite build",
     "serve": "node server/standalone.ts",
+    "build": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {

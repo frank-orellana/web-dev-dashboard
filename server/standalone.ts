@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Detached standalone server for the developer console.
 // Serves the built UI from dist/ and the /console-api/* endpoints without Vite.
 import { spawn } from 'node:child_process';
