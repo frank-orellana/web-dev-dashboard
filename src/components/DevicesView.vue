@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import QRCode from 'qrcode';
 import type { NetworkInfo, PairingChallenge, TrustedDeviceInfo } from '../../server/types.ts';
 import { consoleApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
@@ -14,18 +15,43 @@ const network = ref<NetworkInfo | null>(null);
 const label = ref('');
 const generating = ref(false);
 const copiedKey = ref('');
+const selectedLan = ref('');
+const qrSrc = ref('');
 
-const primaryLanUrl = computed(() => network.value?.lanUrls[0] || window.location.origin);
+/** The LAN address the pairing link uses: the one picked for the QR code, else the first found. */
+const pairBase = computed(() => {
+  const urls = network.value?.lanUrls ?? [];
+  if (!urls.length) return '';
+  return urls.includes(selectedLan.value) ? selectedLan.value : urls[0];
+});
 
 const formattedCode = computed(() => {
   const c = activeChallenge.value?.code ?? '';
   return c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
 });
 
+// Opening this link on a phone pairs it: the console redeems the one-time token in the URL.
 const directPairUrl = computed(() => {
-  if (!activeChallenge.value) return '';
-  return `${primaryLanUrl.value}/?pair=${encodeURIComponent(activeChallenge.value.token)}`;
+  if (!activeChallenge.value || !pairBase.value) return '';
+  return `${pairBase.value}/?pair=${encodeURIComponent(activeChallenge.value.token)}`;
 });
+
+watch(
+  directPairUrl,
+  async (url) => {
+    let next = '';
+    if (url) {
+      try {
+        next = await QRCode.toDataURL(url, { width: 200, margin: 1, errorCorrectionLevel: 'M' });
+      } catch {
+        next = '';
+      }
+    }
+    // A newer link may have replaced this one while the code was being drawn.
+    if (url === directPairUrl.value) qrSrc.value = next;
+  },
+  { immediate: true },
+);
 
 async function load() {
   try {
@@ -121,18 +147,40 @@ onMounted(() => {
       </div>
 
       <div v-if="activeChallenge" class="pair-box">
-        <div class="small muted">{{ t.devices.codeReady }}</div>
-        <div class="pair-code mono">{{ formattedCode }}</div>
-        <p class="small muted">{{ t.devices.pairInstructions }}</p>
-        <div class="row" style="margin-top: 6px">
-          <code class="cmd-code small">{{ directPairUrl }}</code>
-          <button
-            class="sm primary"
-            type="button"
-            @click="copyText('direct', directPairUrl)"
-          >
-            {{ copiedKey === 'direct' ? t.devices.copied : t.devices.copy }}
-          </button>
+        <div class="qr-layout">
+          <img
+            v-if="qrSrc"
+            :src="qrSrc"
+            :alt="t.devices.qrAlt"
+            class="qr-img"
+            width="200"
+            height="200"
+          />
+          <div class="stack" style="gap: 6px; flex: 1; min-width: 240px">
+            <div class="small muted">{{ t.devices.codeReady }}</div>
+            <div class="pair-code mono">{{ formattedCode }}</div>
+            <p class="small muted">{{ t.devices.pairInstructions }}</p>
+
+            <template v-if="pairBase">
+              <label v-if="network && network.lanUrls.length > 1" class="field small" style="max-width: 360px">
+                {{ t.devices.qrAddress }}
+                <select v-model="selectedLan">
+                  <option v-for="url in network.lanUrls" :key="url" :value="url">{{ url }}</option>
+                </select>
+              </label>
+              <div class="row" style="margin-top: 6px">
+                <code class="cmd-code small">{{ directPairUrl }}</code>
+                <button
+                  class="sm primary"
+                  type="button"
+                  @click="copyText('direct', directPairUrl)"
+                >
+                  {{ copiedKey === 'direct' ? t.devices.copied : t.devices.copy }}
+                </button>
+              </div>
+            </template>
+            <p v-else class="small" style="color: var(--warn)">{{ t.devices.qrNeedsLan }}</p>
+          </div>
         </div>
       </div>
     </form>

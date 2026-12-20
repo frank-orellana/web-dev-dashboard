@@ -348,6 +348,16 @@ html, body {
 .dcon .log-line.system .log-text { color: var(--accent); }
 
 /* Pairing & Devices */
+.dcon .qr-layout { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+/* White behind the code, whatever the theme, so phone cameras read it. */
+.dcon .qr-img {
+  width: 200px;
+  height: 200px;
+  flex: none;
+  padding: 8px;
+  background: #fff;
+  border-radius: var(--r-sm);
+}
 .dcon .pair-box {
   background: var(--bg);
   border: 1px solid var(--accent-2);
