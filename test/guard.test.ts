@@ -54,3 +54,31 @@ test('a page on another host cannot use the access of a browser; pages on the sa
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('another site cannot load a tool as an image, script, frame or fetch; a link to it still opens', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'guard-fetch-site-'));
+  try {
+    const store = new DeviceStore(join(dir, 'devices.json'));
+    const { rawToken } = store.redeemPairing({ code: store.createPairingChallenge().code });
+    const local = (headers: Record<string, string>) => ask(store, '127.0.0.1', { host: 'localhost:8790', ...headers });
+    const crossSite = (mode: string, dest: string) => ({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': mode, 'sec-fetch-dest': dest });
+
+    // GET requests made by another site's page carry no Origin, only Sec-Fetch headers.
+    assert.deepEqual(local(crossSite('no-cors', 'image')), { ok: false, status: 403, location: '' });
+    assert.equal(local(crossSite('no-cors', 'script')).status, 403);
+    assert.equal(local(crossSite('cors', 'empty')).status, 403);
+    assert.equal(local(crossSite('navigate', 'iframe')).status, 403);
+    // Following a link from another site opens the tool as before.
+    assert.equal(local(crossSite('navigate', 'document')).ok, true);
+    // Pages on this PC, typed addresses, and browsers without the headers are not affected.
+    assert.equal(local({ 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }).ok, true);
+    assert.equal(local({ 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }).ok, true);
+    assert.equal(local({}).ok, true);
+
+    const phone = { cookie: `${DEVICE_COOKIE_NAME}=${rawToken}` };
+    assert.equal(ask(store, '192.168.1.9', { ...phone, ...crossSite('no-cors', 'image') }).status, 403);
+    assert.equal(ask(store, '192.168.1.9', { ...phone, 'sec-fetch-site': 'same-origin' }).ok, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

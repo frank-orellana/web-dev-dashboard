@@ -262,7 +262,11 @@ const server = http.createServer((req, res) => {
 
 `allowDevice` returns `true` for requests it lets through. For the others it answers and returns
 `false`, so the tool only has to stop there. A request that a browser sends for a page on another host
-gets `403`, even from this PC or a paired device; pages on the same host may use any port. The check reads the same device list as the dashboard,
+gets `403`, even from this PC or a paired device; pages on the same host may use any port. So does
+a request that another site's page makes without opening the tool as a page (an image, a script, a frame
+or a fetch, told by the browser's `Sec-Fetch-*` headers); a link from another site still opens the tool.
+Keep actions that change something on `POST`, `PUT`, `PATCH` or `DELETE`: a link can still open a `GET`
+address. The check reads the same device list as the dashboard,
 so the tool must see the same `DASHBOARD_DEVICES` file, and `DASHBOARD_PORT` must match the dashboard's
 port when that is not the default.
 
