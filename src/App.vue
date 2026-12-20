@@ -19,6 +19,8 @@ import { i18n, t } from './i18n/index.ts';
 type Tab = 'apps' | 'commands' | 'environments' | 'devices';
 
 const state = ref<ConsoleStateSnapshot | null>(null);
+/** Only the computer that runs the console may restart or stop it, or change folders. */
+const isHost = computed(() => state.value?.network?.isLocalClient ?? false);
 const activeEnvId = ref('primary');
 const tab = ref<Tab>('apps');
 const connected = ref(false);
@@ -436,6 +438,7 @@ onUnmounted(() => {
           </button>
 
           <button
+            v-if="isHost"
             class="sm"
             type="button"
             :title="t.tips.restartConsole"
@@ -446,6 +449,7 @@ onUnmounted(() => {
           </button>
 
           <button
+            v-if="isHost"
             class="sm danger"
             type="button"
             :title="t.tips.stopConsole"
@@ -574,6 +578,7 @@ onUnmounted(() => {
         v-else-if="tab === 'environments' && state"
         :environments="state.environments"
         :active-env-id="activeEnvId"
+        :can-manage="isHost"
         @select="(id) => { activeEnvId = id; tab = 'apps'; }"
         @add="handleAddEnv"
         @remove="handleRemoveEnv"

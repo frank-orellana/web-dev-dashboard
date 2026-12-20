@@ -6,6 +6,8 @@ import { t } from '../i18n/index.ts';
 defineProps<{
   environments: EnvironmentSnapshot[];
   activeEnvId: string;
+  /** Only the computer that runs the console can add or remove folders. */
+  canManage?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -124,7 +126,7 @@ function confirmRemove(env: EnvironmentSnapshot) {
           </button>
 
           <button
-            v-if="!env.builtIn"
+            v-if="canManage && !env.builtIn"
             class="danger sm"
             type="button"
             style="margin-left: auto"
@@ -137,7 +139,9 @@ function confirmRemove(env: EnvironmentSnapshot) {
       </article>
     </div>
 
-    <form class="card" style="margin-top: 10px" @submit.prevent="submit">
+    <p v-if="!canManage" class="small muted" style="margin-top: 10px">{{ t.environments.hostOnly }}</p>
+
+    <form v-else class="card" style="margin-top: 10px" @submit.prevent="submit">
       <h2>{{ t.environments.addTitle }}</h2>
       <div class="form-grid">
         <label class="field">
