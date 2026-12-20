@@ -198,6 +198,8 @@ export const en = {
     generating: 'Generating…',
     codeReady: 'One-time pairing code (valid 5 min)',
     pairInstructions: 'Scan the QR code with your phone, or open the LAN URL and enter the code. Each works once, for 5 minutes.',
+    pairWarning:
+      'Warning: a paired device can run commands on this computer, with your user account, in any folder this dashboard manages. Pair only devices you own and trust.',
     qrAlt: 'QR code for the pairing link',
     qrAddress: 'Address in the QR code',
     qrNeedsLan: 'A phone can only reach this dashboard through a LAN address.',
@@ -266,6 +268,8 @@ export const en = {
     submit: 'Trust This Device',
     submitting: 'Pairing…',
     autoPairing: 'Pairing this device…',
+    trustWarning:
+      'Warning: once you trust this device, it can run commands on this computer, with the same account this dashboard runs under. Trust only devices you own.',
   },
   errors: {
     loadFailed: 'Could not reach the dashboard backend.',

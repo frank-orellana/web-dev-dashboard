@@ -200,6 +200,8 @@ export const es: DashboardMessages = {
     generating: 'Generando…',
     codeReady: 'Código de un solo uso (válido 5 min)',
     pairInstructions: 'Escanea el código QR con tu teléfono, o abre la URL local e ingresa el código. Cada uno funciona una vez, durante 5 minutos.',
+    pairWarning:
+      'Advertencia: un dispositivo emparejado puede ejecutar comandos en este equipo, con tu cuenta de usuario, en cualquier carpeta que gestione este panel. Empareja solo dispositivos tuyos y de confianza.',
     qrAlt: 'Código QR del enlace de emparejamiento',
     qrAddress: 'Dirección en el código QR',
     qrNeedsLan: 'Un teléfono solo puede llegar a este panel por una dirección de red local.',
@@ -268,6 +270,8 @@ export const es: DashboardMessages = {
     submit: 'Confiar en Este Dispositivo',
     submitting: 'Emparejando…',
     autoPairing: 'Emparejando dispositivo…',
+    trustWarning:
+      'Advertencia: una vez que confíes en este dispositivo, podrá ejecutar comandos en este equipo, con la misma cuenta con la que se ejecuta este panel. Confía solo en dispositivos tuyos.',
   },
   errors: {
     loadFailed: 'No se pudo conectar con el servidor del panel.',

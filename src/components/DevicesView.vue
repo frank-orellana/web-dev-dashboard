@@ -412,6 +412,7 @@ onUnmounted(() => {
 
     <form v-if="isHost && network?.lanEnabled" class="card" @submit.prevent="generate">
       <h3>{{ t.devices.pairTitle }}</h3>
+      <div class="banner warn">{{ t.devices.pairWarning }}</div>
       <div class="row" style="align-items: flex-end">
         <label class="field grow" style="max-width: 320px">
           {{ t.devices.labelField }}

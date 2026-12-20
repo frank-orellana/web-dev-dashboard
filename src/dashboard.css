@@ -305,6 +305,7 @@ html, body {
 }
 .dcon .banner.bad { background: var(--bad-soft); border-color: #f06a6a66; color: var(--bad); }
 .dcon .banner.ok { background: var(--ok-soft); border-color: #3fb97a66; color: var(--ok); }
+.dcon .banner.warn { background: var(--warn-soft); border-color: #e0a43a66; color: var(--warn); }
 
 /* Log drawer */
 .dcon .log-drawer {

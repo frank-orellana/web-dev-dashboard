@@ -51,6 +51,7 @@ onMounted(() => {
       <h1>{{ t.pairing.title }}</h1>
       <p class="small muted">{{ t.pairing.lede }}</p>
 
+      <div class="banner warn">{{ t.pairing.trustWarning }}</div>
       <div v-if="error" class="banner bad" style="margin-bottom: 0">{{ error }}</div>
       <div v-if="submitting && initialToken" class="banner ok" style="margin-bottom: 0">
         {{ t.pairing.autoPairing }}
