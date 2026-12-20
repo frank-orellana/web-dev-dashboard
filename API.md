@@ -17,7 +17,26 @@ Before starting a dev server, preview server, local API, or tool app yourself:
 - **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /console-api/devices/challenge`). The `Devices` tab also shows the same pairing link as a QR code (`http://<lan-address>:<port>/?pair=<token>`), which pairs a phone when scanned:
   - `POST /console-api/devices/pair` with `{ "code": "123456", "name": "My Agent" }` sets an `HttpOnly` cookie for browsers **and** returns `{ "ok": true, "device": {...}, "token": "<raw-token>" }` once.
   - Non-browser clients send `Authorization: Bearer <raw-token>` on every subsequent request.
+  - The cookie's `Max-Age` matches the device's lifetime: it is set at pairing time, and a year when the device never expires. The server checks the expiry on every request, so a stale cookie still ends at `expiresAt`.
+  - A device past its `expiresAt` is refused like an unknown one. It stays listed with `expired: true` until it is renewed with `PATCH /console-api/devices/:id` or revoked.
   - Unauthenticated remote requests receive `401 { "error": "untrusted_device", "pairingRequired": true }`.
+
+### Devices
+
+Trusted devices are stored in `CONSOLE_DEVICES` (default `~/.web-dev-dashboard/devices.json`). Only SHA-256 hashes of tokens are stored. Each device has `expiresAt` (ms since epoch, or `null` for never) and `expired`.
+
+| Method & Path | Body | Description |
+|---|---|---|
+| `GET /console-api/devices` | — | Returns `{ devices, challenges, network, settings }`. `settings.defaultLifetimeDays` is the lifetime given to devices paired from now on. Pending codes appear in `challenges` until they expire or are used. |
+| `POST /console-api/devices/challenge` | `{ "label": "Phone" }` (optional) | Creates a one-time pairing code (5 minutes) and returns `{ challenge: { code, token, label, expiresAt }, network }`. |
+| `POST /console-api/devices/pair` | `{ "code": "123456" }` or `{ "token": "<raw-token>" }`, plus optional `name` | Pairs the calling device. See Authentication. |
+| `PATCH /console-api/devices/:id` | `{ "name": "Lando's phone" }` and/or `{ "lifetimeDays": 30 }` or `{ "lifetimeDays": null }` | Renames the device and/or sets its lifetime from now. `lifetimeDays` is a whole number from 1 to 3650, or `null` for never. Returns `{ device, devices }`. Both fields are checked before anything is written, so an invalid `lifetimeDays` leaves the name unchanged. An empty body returns `400`. |
+| `PATCH /console-api/devices/settings` | `{ "defaultLifetimeDays": 7 }` or `{ "defaultLifetimeDays": null }` | Sets the lifetime given to devices paired from now on. Existing devices keep their own expiry. Returns `{ settings }`. A missing key or an out-of-range value returns `400`. |
+| `DELETE /console-api/devices/:id` | — | Revokes the device immediately. Returns `{ devices }`. |
+
+Default lifetime: 7 days. Devices in a file written before lifetimes existed have no expiry and stay trusted. A missing or invalid `defaultLifetimeDays` in the file falls back to 7.
+
+### Logs, scripts & console lifecycle
 
 ## Environment targeting (`:envId`)
 

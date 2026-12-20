@@ -42,7 +42,39 @@ be paired once.
 
 A code or QR code works once and expires after five minutes. If the PC has more than one LAN
 address (Wi-Fi, a virtual adapter, a VPN), pick the one the phone can reach from the **Address in
-the QR code** list. Revoke a device on the same tab when you no longer trust it.
+the QR code** list. The device list refreshes every 30 seconds while a code is on screen; **Refresh**
+updates it at any time.
+
+A paired device stays trusted for **7 days** by default. Change that for devices paired from now on
+with **Lifetime for new devices**, or set a lifetime for one device, including **Never expires**.
+An expired device stays in the list marked **Expired** and cannot connect until you give it a new
+lifetime. Use **Rename** to change a device's name, and **Revoke** to remove access at once.
+
+## How trusted devices are recognized and stored
+
+Trusted devices are kept in a plain JSON file, not a database. It is `devices.json` in
+`~/.web-dev-dashboard/`, or the path set in `CONSOLE_DEVICES`. For each device the file holds the
+name, the pairing and last-seen times, the expiry, and a SHA-256 hash of the device's secret. The
+secret itself is never stored, so a copy of the file cannot be used to sign in. Deleting the file
+forgets every device.
+
+How a device proves who it is depends on the client:
+
+- **Browsers** receive a cookie named `web_dev_dashboard_device` when they pair. It is `HttpOnly`,
+  so page scripts cannot read it, and `SameSite=Lax`. It is scoped to the host, not the port, so
+  other dev servers on the same address see it too. Its `Max-Age` matches the device's lifetime, or
+  one year when the lifetime is **Never expires**. The browser keeps it in its own persistent
+  storage until then.
+- **Scripts, agents and the `guard` helper** do not use cookies. The pairing response returns a
+  token once, and they send it as `Authorization: Bearer <token>`.
+
+On each request the console takes the cookie or the Bearer token, hashes it with SHA-256, and
+compares it with the stored hashes in constant time. A device whose expiry has passed is refused
+even if its cookie is still in the browser. The last-seen time is saved at most once a minute, so it
+can trail the real time by up to a minute.
+
+Localhost is always trusted and never needs a device. Pairing codes are held in memory only: they
+expire after five minutes, and a console restart discards them.
 
 ## Commands
 
