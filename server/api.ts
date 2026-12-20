@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { PairingLimiter } from './pairingLimit.ts';
 import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
 import {
   cookieMaxAgeSeconds,
@@ -91,16 +92,20 @@ function resolvePort(req: IncomingMessage, configuredPort?: number): number {
  */
 export function createConsoleApiHandler(manager: ConsoleManager, options: ConsoleApiOptions = {}) {
   const devices = options.devices ?? new DeviceStore();
+  const pairingLimit = new PairingLimiter();
   const startedAt = Date.now();
+
+  function remoteAddressOf(req: IncomingMessage): string {
+    const address = options.getRemoteAddress ? options.getRemoteAddress(req) : req.socket.remoteAddress;
+    return address ?? 'unknown';
+  }
 
   function authenticate(req: IncomingMessage): {
     ok: boolean;
     isLocal: boolean;
     device?: TrustedDeviceInfo;
   } {
-    const remoteAddr = options.getRemoteAddress
-      ? options.getRemoteAddress(req)
-      : req.socket.remoteAddress;
+    const remoteAddr = remoteAddressOf(req);
     if (isLocalRequest(remoteAddr, req.headers.host)) {
       return { ok: true, isLocal: true };
     }
@@ -130,9 +135,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
     const rawUrl = req.url ?? '/';
     if (!rawUrl.startsWith('/console-api')) return false;
 
-    const refusal =
-      refuseForeignHost(req, options.getRemoteAddress ? options.getRemoteAddress(req) : req.socket.remoteAddress) ??
-      refuseCrossSite(req);
+    const refusal = refuseForeignHost(req, remoteAddressOf(req)) ?? refuseCrossSite(req);
     if (refusal) {
       sendJson(res, refusal.status, { error: refusal.error, message: refusal.message });
       return true;
@@ -157,13 +160,31 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
 
       // POST /console-api/devices/pair (redeem one-time pairing code or direct token)
       if (method === 'POST' && path === '/devices/pair') {
+        const source = remoteAddressOf(req);
+        const wait = pairingLimit.retryAfterSeconds(source);
+        if (wait > 0) {
+          res.setHeader('Retry-After', String(wait));
+          sendJson(res, 429, {
+            error: 'too_many_attempts',
+            message: `Too many failed pairing attempts. Try again in ${wait} seconds.`,
+          });
+          return true;
+        }
         const body = await readBody(req);
-        const { device, rawToken } = devices.redeemPairing({
-          code: typeof body.code === 'string' ? body.code : undefined,
-          token: typeof body.token === 'string' ? body.token : undefined,
-          name: typeof body.name === 'string' ? body.name : undefined,
-          userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
-        });
+        let redeemed: ReturnType<DeviceStore['redeemPairing']>;
+        try {
+          redeemed = devices.redeemPairing({
+            code: typeof body.code === 'string' ? body.code : undefined,
+            token: typeof body.token === 'string' ? body.token : undefined,
+            name: typeof body.name === 'string' ? body.name : undefined,
+            userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+          });
+        } catch (err) {
+          pairingLimit.recordFailure(source);
+          throw err;
+        }
+        pairingLimit.recordSuccess(source);
+        const { device, rawToken } = redeemed;
         // The cookie lasts as long as the device is trusted; the server checks expiry on every request too.
         const maxAge = cookieMaxAgeSeconds(device.expiresAt);
         res.setHeader(
