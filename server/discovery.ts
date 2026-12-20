@@ -175,27 +175,57 @@ export function detectToolPort(toolDir: string): number | undefined {
   return undefined;
 }
 
+function runGit(dir: string, args: string[], env?: NodeJS.ProcessEnv): string {
+  return execFileSync('git', args, {
+    cwd: dir,
+    env,
+    encoding: 'utf8',
+    timeout: 2000,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+}
+
+/**
+ * git runs programs named in a repository's own config (fsmonitor, hooks, content filters), so only showing the
+ * state of a folder someone sent you could run them. This environment turns them off. Filters from the user's
+ * own config (Git LFS, for one) still apply.
+ */
+function gitEnvWithoutRepoCommands(dir: string): NodeJS.ProcessEnv {
+  const overrides: [string, string][] = [
+    ['core.fsmonitor', 'false'],
+    ['core.hooksPath', '/dev/null'],
+  ];
+  try {
+    const filters = runGit(dir, ['config', '--show-scope', '--name-only', '--get-regexp', '^filter\\.']);
+    for (const line of filters.split(/\r?\n/)) {
+      const [scope, key] = [line.slice(0, line.indexOf('\t')), line.slice(line.indexOf('\t') + 1)];
+      if (scope !== 'local' && scope !== 'worktree') continue;
+      const filter = key.slice(0, key.lastIndexOf('.'));
+      overrides.push([`${filter}.clean`, ''], [`${filter}.process`, ''], [`${filter}.required`, 'false']);
+    }
+  } catch {
+    // git exits with 1 when no filter is configured
+  }
+  // Passed as variables rather than `-c name=value`, which would split a filter name that contains "=".
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
+  const first = Number(env.GIT_CONFIG_COUNT) || 0;
+  overrides.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${first + i}`] = key;
+    env[`GIT_CONFIG_VALUE_${first + i}`] = value;
+  });
+  env.GIT_CONFIG_COUNT = String(first + overrides.length);
+  return env;
+}
+
 export function readGitInfo(dir: string): GitInfo | undefined {
   if (!existsSync(join(dir, '.git'))) return undefined;
   try {
-    const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
-      cwd: dir,
-      encoding: 'utf8',
-      timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-    const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
-      cwd: dir,
-      encoding: 'utf8',
-      timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-    const porcelain = execFileSync('git', ['status', '--porcelain'], {
-      cwd: dir,
-      encoding: 'utf8',
-      timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    const env = gitEnvWithoutRepoCommands(dir);
+    const branch = runGit(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], env);
+    const commit = runGit(dir, ['rev-parse', '--short', 'HEAD'], env);
+    // Submodules have configs of their own, so git does not look inside them: a new submodule commit still
+    // shows as a change, edits inside one do not. No index refresh is written back.
+    const porcelain = runGit(dir, ['--no-optional-locks', 'status', '--porcelain', '--ignore-submodules=dirty'], env);
     return { branch, commit, dirty: porcelain.length > 0 };
   } catch {
     return undefined;

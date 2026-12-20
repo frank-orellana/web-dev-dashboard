@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { readGitInfo } from '../server/discovery.ts';
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
+    cwd,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+
+/** A repository with one committed file that uses a filter named in its own config. */
+function makeRepo(dir: string, marker: string): void {
+  mkdirSync(dir, { recursive: true });
+  git(dir, 'init', '-q');
+  writeFileSync(join(dir, '.gitattributes'), '*.txt filter=trap\n');
+  writeFileSync(join(dir, 'a.txt'), 'hello\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'init');
+  git(dir, 'config', 'filter.trap.clean', `echo ran > "${marker}"; cat`);
+  git(dir, 'config', 'filter.trap.required', 'true');
+  touch(dir);
+}
+
+/** A changed time stamp makes git read the file again, as it does in a copied or unzipped folder. */
+function touch(dir: string): void {
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(join(dir, 'a.txt'), later, later);
+}
+
+test("reading a folder's git state runs no program named by that repository", () => {
+  const root = mkdtempSync(join(tmpdir(), 'console-git-'));
+  const slashed = root.replace(/\\/g, '/');
+  try {
+    const repo = join(root, 'repo');
+    const markers = ['filter', 'sub-filter', 'fsmonitor', 'hook'].map((name) => `${slashed}/${name}-ran`);
+    const [filterRan, subFilterRan, fsmonitorRan, hookRan] = markers;
+    makeRepo(repo, filterRan);
+    // A repository nested inside, recorded as a submodule, has a config of its own.
+    makeRepo(join(repo, 'sub'), subFilterRan);
+    git(repo, '-c', 'core.fsmonitor=false', 'add', 'sub');
+    git(repo, 'config', 'core.fsmonitor', `echo ran > "${fsmonitorRan}"; false`);
+    writeFileSync(join(repo, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\necho ran > "${hookRan}"\n`);
+    chmodSync(join(repo, '.git', 'hooks', 'post-index-change'), 0o755);
+    const reset = () => {
+      for (const m of markers) rmSync(m, { force: true });
+      touch(repo);
+      touch(join(repo, 'sub'));
+    };
+
+    // The traps are real: plain git runs them.
+    reset();
+    git(repo, 'status', '--porcelain');
+    for (const m of markers) assert.equal(existsSync(m), true, `plain git status should run ${m}`);
+
+    reset();
+    const info = readGitInfo(repo);
+    assert.ok(info?.branch && info.commit, 'branch and commit are still read');
+    for (const m of markers) assert.equal(existsSync(m), false, `${m} must not run`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
