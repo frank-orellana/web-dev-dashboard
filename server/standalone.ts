@@ -5,14 +5,14 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
-import { dirname, extname, resolve, sep, join } from 'node:path';
+import { dirname, extname, relative, resolve, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AccessController, validateTls } from './access.ts';
 import { createDashboardApiHandler } from './api.ts';
 import { DeviceStore, getLanUrls } from './devices.ts';
 import { DashboardManager } from './processManager.ts';
 import { EnvironmentStore } from './store.ts';
-import { setBaseHeaders, UI_CONTENT_SECURITY_POLICY } from './security.ts';
+import { setBaseHeaders, uiCacheControl, UI_CONTENT_SECURITY_POLICY } from './security.ts';
 
 /**
  * The folder that holds package.json. It is one level up from server/ in the repository, and two
@@ -124,6 +124,7 @@ const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse
 
   const ext = extname(filePath);
   res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+  res.setHeader('Cache-Control', uiCacheControl(relative(distDir, filePath).split(sep).join('/')));
   createReadStream(filePath)
     .on('error', () => { if (!res.headersSent) res.statusCode = 500; res.end(); })
     .pipe(res);

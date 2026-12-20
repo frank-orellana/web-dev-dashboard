@@ -26,6 +26,16 @@ export const UI_CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 /**
+ * Cache-Control for a file of the built UI, given its path inside dist/ with forward slashes. Vite puts
+ * a content hash in every file name under assets/, so a browser may keep those for good. Everything
+ * else (index.html, and the page served for unknown paths) is checked on every visit, so a rebuilt UI
+ * shows at once.
+ */
+export function uiCacheControl(pathInDist: string): string {
+  return pathInDist.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+}
+
+/**
  * Writes a file that holds secrets or identities: readable and writable by its owner only. On
  * Windows the mode bits are not enforced, so the file keeps the user profile's default access.
  */
