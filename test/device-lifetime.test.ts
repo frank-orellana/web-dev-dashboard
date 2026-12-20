@@ -5,20 +5,20 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import {
   cookieMaxAgeSeconds,
   DEFAULT_LIFETIME_DAYS,
   DeviceStore,
   validateLifetimeDays,
 } from '../server/devices.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
 function withStore(run: (store: DeviceStore, filePath: string) => void): void {
-  const root = mkdtempSync(join(tmpdir(), 'console-lifetime-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-lifetime-'));
   const filePath = join(root, 'devices.json');
   try {
     run(new DeviceStore(filePath), filePath);
@@ -137,19 +137,19 @@ test('device names are trimmed, required and capped at 60 characters', () => {
 });
 
 test('the device API renames, changes lifetimes and the default, and checks values first', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-lifetime-api-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-lifetime-api-'));
   const primaryDir = join(root, 'primary');
   mkdirSync(primaryDir, { recursive: true });
   writeFileSync(join(primaryDir, 'package.json'), JSON.stringify({ name: 'api-lifetime' }));
   const devicesFile = join(root, 'devices.json');
-  const manager = new ConsoleManager(new EnvironmentStore(primaryDir, join(root, 'environments.json')), {
+  const manager = new DashboardManager(new EnvironmentStore(primaryDir, join(root, 'environments.json')), {
     startHealthPolling: false,
   });
-  const handler = createConsoleApiHandler(manager, { devices: new DeviceStore(devicesFile) });
+  const handler = createDashboardApiHandler(manager, { devices: new DeviceStore(devicesFile) });
   const server = http.createServer((req, res) => void handler(req, res));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
-  const base = `http://127.0.0.1:${port}/console-api`;
+  const base = `http://127.0.0.1:${port}/dashboard-api`;
   const json = (method: string, path: string, body?: unknown) =>
     fetch(`${base}${path}`, {
       method,

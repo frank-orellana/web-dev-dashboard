@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { AccessController, resolveAccess, savedProtocol, validateTls } from '../server/access.ts';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DEVICE_COOKIE_NAME, DeviceStore } from '../server/devices.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 const hasOpenssl = spawnSync('openssl', ['version']).status === 0;
@@ -27,7 +27,7 @@ function makeCert(dir: string, name: string): { certFile: string; keyFile: strin
   return { certFile, keyFile };
 }
 
-test('by default the console listens on this PC only, over HTTP', () => {
+test('by default the dashboard listens on this PC only, over HTTP', () => {
   const access = resolveAccess({ lan: false, tls: { enabled: false } }, {});
   assert.equal(access.host, '127.0.0.1');
   assert.equal(access.lanEnabled, false);
@@ -41,21 +41,21 @@ test('network access listens on every interface', () => {
 });
 
 test('environment variables override the saved address and HTTPS settings, and say so', () => {
-  const host = resolveAccess({ lan: false, tls: { enabled: false } }, { CONSOLE_HOST: '192.168.1.10' });
+  const host = resolveAccess({ lan: false, tls: { enabled: false } }, { DASHBOARD_HOST: '192.168.1.10' });
   assert.equal(host.host, '192.168.1.10');
   assert.equal(host.lanEnabled, true);
   assert.equal(host.hostOverridden, true);
 
   const tls = resolveAccess(
     { lan: false, tls: { enabled: false } },
-    { CONSOLE_TLS_CERT: '/certs/a.crt', CONSOLE_TLS_KEY: '/certs/a.key' },
+    { DASHBOARD_TLS_CERT: '/certs/a.crt', DASHBOARD_TLS_KEY: '/certs/a.key' },
   );
   assert.equal(tls.protocol, 'https');
   assert.equal(tls.tlsOverridden, true);
 });
 
 test('HTTPS needs both files, and they must form a matching pair', { skip: !hasOpenssl }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'console-tls-'));
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-tls-'));
   try {
     const pair = makeCert(dir, 'one');
     const other = makeCert(dir, 'two');
@@ -69,7 +69,7 @@ test('HTTPS needs both files, and they must form a matching pair', { skip: !hasO
 });
 
 test('a bad change to the access settings is refused and the file is left as it was', { skip: !hasOpenssl }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'console-access-'));
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-access-'));
   try {
     const file = join(dir, 'access.json');
     const controller = new AccessController(file, {});
@@ -90,11 +90,11 @@ test('a bad change to the access settings is refused and the file is left as it 
 });
 
 test('a saved HTTPS change is checked even when environment variables set HTTPS for this run', { skip: !hasOpenssl }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'console-access-env-'));
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-access-env-'));
   try {
     const file = join(dir, 'access.json');
     const pair = makeCert(dir, 'env');
-    const env = { CONSOLE_TLS_CERT: pair.certFile, CONSOLE_TLS_KEY: pair.keyFile };
+    const env = { DASHBOARD_TLS_CERT: pair.certFile, DASHBOARD_TLS_KEY: pair.keyFile };
     const controller = new AccessController(file, env);
     assert.throws(
       () => controller.update({ tls: { enabled: true, certFile: join(dir, 'missing.pem'), keyFile: join(dir, 'missing.key') } }),
@@ -107,7 +107,7 @@ test('a saved HTTPS change is checked even when environment variables set HTTPS 
 });
 
 test('a change to the saved access takes effect on restart and is reported as pending', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'console-access-restart-'));
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-access-restart-'));
   try {
     const file = join(dir, 'access.json');
     const controller = new AccessController(file, {});
@@ -123,17 +123,17 @@ test('a change to the saved access takes effect on restart and is reported as pe
   }
 });
 
-test('over HTTPS the console serves its API, sets Secure on the device cookie, and keeps host-only routes local', { skip: !hasOpenssl }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'console-https-'));
+test('over HTTPS the dashboard serves its API, sets Secure on the device cookie, and keeps host-only routes local', { skip: !hasOpenssl }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-https-'));
   const pair = makeCert(dir, 'serve');
-  const manager = new ConsoleManager(new EnvironmentStore(dir, join(dir, 'environments.json')), {
+  const manager = new DashboardManager(new EnvironmentStore(dir, join(dir, 'environments.json')), {
     startHealthPolling: false,
   });
   const devices = new DeviceStore(join(dir, 'devices.json'));
   const accessFile = join(dir, 'access.json');
   const access = new AccessController(accessFile, {});
   access.update({ lan: true, tls: { enabled: true, certFile: pair.certFile, keyFile: pair.keyFile } });
-  const handler = createConsoleApiHandler(manager, {
+  const handler = createDashboardApiHandler(manager, {
     devices,
     access: new AccessController(accessFile, {}),
     getRemoteAddress: (req) => (req.headers['x-test-remote'] as string | undefined) ?? '127.0.0.1',
@@ -152,7 +152,7 @@ test('over HTTPS the console serves its API, sets Secure on the device cookie, a
         {
           host: '127.0.0.1',
           port,
-          path: `/console-api${opts.path}`,
+          path: `/dashboard-api${opts.path}`,
           method: opts.method ?? 'GET',
           rejectUnauthorized: false,
           headers: { host: `127.0.0.1:${port}`, ...(opts.headers ?? {}) },
@@ -201,14 +201,14 @@ test('over HTTPS the console serves its API, sets Secure on the device cookie, a
   }
 });
 
-test('half-configured HTTPS is reported, so the console does not start over plain HTTP', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'console-access-half-'));
+test('half-configured HTTPS is reported, so the dashboard does not start over plain HTTP', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dashboard-access-half-'));
   try {
     const file = join(dir, 'access.json');
     assert.equal(new AccessController(file, {}).problem(), undefined);
-    assert.equal(new AccessController(file, { CONSOLE_TLS_CERT: 'c', CONSOLE_TLS_KEY: 'k' }).problem(), undefined);
-    assert.match(new AccessController(file, { CONSOLE_TLS_CERT: 'c' }).problem() ?? '', /both CONSOLE_TLS_CERT and CONSOLE_TLS_KEY/);
-    assert.match(new AccessController(file, { CONSOLE_TLS_KEY: 'k' }).problem() ?? '', /both CONSOLE_TLS_CERT and CONSOLE_TLS_KEY/);
+    assert.equal(new AccessController(file, { DASHBOARD_TLS_CERT: 'c', DASHBOARD_TLS_KEY: 'k' }).problem(), undefined);
+    assert.match(new AccessController(file, { DASHBOARD_TLS_CERT: 'c' }).problem() ?? '', /both DASHBOARD_TLS_CERT and DASHBOARD_TLS_KEY/);
+    assert.match(new AccessController(file, { DASHBOARD_TLS_KEY: 'k' }).problem() ?? '', /both DASHBOARD_TLS_CERT and DASHBOARD_TLS_KEY/);
 
     writeFileSync(file, JSON.stringify({ lan: true, tls: { enabled: true, certFile: join(dir, 'c.pem') } }));
     assert.match(new AccessController(file, {}).problem() ?? '', /is missing/);

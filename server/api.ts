@@ -14,26 +14,26 @@ import {
   parseCookie,
   validateLifetimeDays,
 } from './devices.ts';
-import type { ConsoleManager } from './processManager.ts';
+import type { DashboardManager } from './processManager.ts';
 import type { CustomServiceDef, EffectiveAccess, NetworkInfo, TrustedDeviceInfo } from './types.ts';
 
-export interface ConsoleApiOptions {
+export interface DashboardApiOptions {
   devices?: DeviceStore;
   port?: number;
   onRestart?: () => Promise<void> | void;
   onStop?: () => Promise<void> | void;
   /** For testing: override client address detection. */
   getRemoteAddress?: (req: IncomingMessage) => string | undefined;
-  /** Network access settings. Without it, the console behaves as if LAN access were on and plain HTTP. */
+  /** Network access settings. Without it, the dashboard behaves as if LAN access were on and plain HTTP. */
   access?: AccessController;
 }
 
-/** The access a console without settings runs with: every interface, plain HTTP. */
+/** The access a dashboard without settings runs with: every interface, plain HTTP. */
 const UNSET_ACCESS: EffectiveAccess = resolveAccess({ lan: true, tls: { enabled: false } }, {});
 
 /**
- * Actions that decide what the console trusts or runs: pairing and device management, registered
- * folders and their custom commands, and the console process itself. A paired device can use the
+ * Actions that decide what the dashboard trusts or runs: pairing and device management, registered
+ * folders and their custom commands, and the dashboard process itself. A paired device can use the
  * dashboard (services, scripts, logs) but cannot grant access, change it, or add commands.
  */
 function isHostOnlyRoute(method: string, path: string): boolean {
@@ -42,7 +42,7 @@ function isHostOnlyRoute(method: string, path: string): boolean {
   if ((method === 'PATCH' || method === 'DELETE') && /^\/devices\/[^/]+$/.test(path)) return true;
   if (method === 'POST' && path === '/environments') return true;
   if ((method === 'PATCH' || method === 'DELETE') && /^\/environments\/[^/]+$/.test(path)) return true;
-  if (method === 'POST' && (path === '/console/restart' || path === '/console/stop')) return true;
+  if (method === 'POST' && (path === '/dashboard/restart' || path === '/dashboard/stop')) return true;
   if (path === '/access') return true;
   return false;
 }
@@ -109,14 +109,14 @@ function resolvePort(req: IncomingMessage, configuredPort?: number): number {
     const m = /:(\d+)$/.exec(hostHeader);
     if (m) return Number(m[1]);
   }
-  return Number(process.env.CONSOLE_PORT || process.env.PORT) || 5190;
+  return Number(process.env.DASHBOARD_PORT || process.env.PORT) || 5190;
 }
 
 /**
- * Pure Node HTTP handler for `/console-api/*`.
+ * Pure Node HTTP handler for `/dashboard-api/*`.
  * Shared between Vite dev middleware and the detached standalone server.
  */
-export function createConsoleApiHandler(manager: ConsoleManager, options: ConsoleApiOptions = {}) {
+export function createDashboardApiHandler(manager: DashboardManager, options: DashboardApiOptions = {}) {
   const devices = options.devices ?? new DeviceStore();
   const pairingLimit = new PairingLimiter();
   const startedAt = Date.now();
@@ -162,9 +162,9 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
     };
   }
 
-  return async function handleConsoleApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  return async function handleDashboardApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const rawUrl = req.url ?? '/';
-    if (!rawUrl.startsWith('/console-api')) return false;
+    if (!rawUrl.startsWith('/dashboard-api')) return false;
     setBaseHeaders(res);
 
     const refusal = refuseForeignHost(req, remoteAddressOf(req)) ?? refuseCrossSite(req);
@@ -174,13 +174,13 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
     }
 
     const url = new URL(rawUrl, 'http://127.0.0.1');
-    const path = url.pathname.replace(/^\/console-api/, '') || '/';
+    const path = url.pathname.replace(/^\/dashboard-api/, '') || '/';
     const method = (req.method ?? 'GET').toUpperCase();
 
     try {
       const auth = authenticate(req);
 
-      // GET /console-api/auth/status (always accessible so untrusted phones can show pairing UI)
+      // GET /dashboard-api/auth/status (always accessible so untrusted phones can show pairing UI)
       if (method === 'GET' && path === '/auth/status') {
         sendJson(res, 200, {
           authenticated: auth.ok,
@@ -190,7 +190,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // POST /console-api/devices/pair (redeem one-time pairing code or direct token)
+      // POST /dashboard-api/devices/pair (redeem one-time pairing code or direct token)
       if (method === 'POST' && path === '/devices/pair') {
         const source = remoteAddressOf(req);
         const refuseIfBlocked = () => {
@@ -244,7 +244,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
       if (!auth.isLocal && isHostOnlyRoute(method, path)) {
         sendJson(res, 403, {
           error: 'host_only',
-          message: 'This action is available only on the computer that runs the console.',
+          message: 'This action is available only on the computer that runs the dashboard.',
         });
         return true;
       }
@@ -254,31 +254,31 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         network: buildNetworkInfo(req, auth),
       });
 
-      // GET /console-api or /console-api/ (compact endpoint index for agents)
+      // GET /dashboard-api or /dashboard-api/ (compact endpoint index for agents)
       if (method === 'GET' && path === '/') {
         sendJson(res, 200, {
           ok: true,
           auth: { isLocal: auth.isLocal, deviceId: auth.device?.id },
           endpoints: [
-            'GET /console-api/health',
-            'GET /console-api/services?env=<id>&path=<dir>',
-            'GET /console-api/services/:envId/:serviceId?tail=30',
-            'POST /console-api/services/:envId/:serviceId/ensure',
-            'POST /console-api/services/:envId/:serviceId/start?wait=true',
-            'POST /console-api/services/:envId/:serviceId/stop',
-            'POST /console-api/services/:envId/:serviceId/restart?wait=true',
-            'GET /console-api/state',
-            'GET /console-api/logs/:key?tail=50',
-            'POST /console-api/scripts/:envId/:scriptName/run',
-            'POST /console-api/scripts/:envId/:scriptName/stop',
-            'POST /console-api/console/restart',
-            'POST /console-api/console/stop',
+            'GET /dashboard-api/health',
+            'GET /dashboard-api/services?env=<id>&path=<dir>',
+            'GET /dashboard-api/services/:envId/:serviceId?tail=30',
+            'POST /dashboard-api/services/:envId/:serviceId/ensure',
+            'POST /dashboard-api/services/:envId/:serviceId/start?wait=true',
+            'POST /dashboard-api/services/:envId/:serviceId/stop',
+            'POST /dashboard-api/services/:envId/:serviceId/restart?wait=true',
+            'GET /dashboard-api/state',
+            'GET /dashboard-api/logs/:key?tail=50',
+            'POST /dashboard-api/scripts/:envId/:scriptName/run',
+            'POST /dashboard-api/scripts/:envId/:scriptName/stop',
+            'POST /dashboard-api/dashboard/restart',
+            'POST /dashboard-api/dashboard/stop',
           ],
         });
         return true;
       }
 
-      // GET /console-api/health (or /ping) — lightweight check for agents & apps
+      // GET /dashboard-api/health (or /ping) — lightweight check for agents & apps
       if (method === 'GET' && (path === '/health' || path === '/ping')) {
         const snap = manager.getSnapshot();
         sendJson(res, 200, {
@@ -297,7 +297,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // GET /console-api/services — compact status list for one environment (by ?env or ?path)
+      // GET /dashboard-api/services — compact status list for one environment (by ?env or ?path)
       if (method === 'GET' && path === '/services') {
         if (url.searchParams.get('refresh') === 'true') {
           await manager.refreshHealth();
@@ -333,7 +333,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // GET /console-api/services/:envId/:serviceId — single service status + optional tail logs
+      // GET /dashboard-api/services/:envId/:serviceId — single service status + optional tail logs
       const singleSvcMatch = /^\/services\/([^/]+)\/([^/]+)$/.exec(path);
       if (method === 'GET' && singleSvcMatch) {
         const envId = manager.resolveEnvId(
@@ -356,13 +356,13 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // GET /console-api/state
+      // GET /dashboard-api/state
       if (method === 'GET' && path === '/state') {
         sendJson(res, 200, snapshotWithNet());
         return true;
       }
 
-      // GET /console-api/events (SSE live stream)
+      // GET /dashboard-api/events (SSE live stream)
       if (method === 'GET' && path === '/events') {
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/event-stream');
@@ -418,8 +418,8 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // POST /console-api/console/restart
-      if (method === 'POST' && path === '/console/restart') {
+      // POST /dashboard-api/dashboard/restart
+      if (method === 'POST' && path === '/dashboard/restart') {
         if (!options.onRestart) {
           sendJson(res, 501, { error: 'Restart is not supported in this server mode' });
           return true;
@@ -433,8 +433,8 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // POST /console-api/console/stop
-      if (method === 'POST' && path === '/console/stop') {
+      // POST /dashboard-api/dashboard/stop
+      if (method === 'POST' && path === '/dashboard/stop') {
         if (!options.onStop) {
           sendJson(res, 501, { error: 'Stop is not supported in this server mode' });
           return true;
@@ -448,7 +448,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // GET /console-api/access — network access settings, what is running, and what a restart would use
+      // GET /dashboard-api/access — network access settings, what is running, and what a restart would use
       if (method === 'GET' && path === '/access') {
         if (!options.access) {
           sendJson(res, 501, { error: 'Network access settings are not available in this server mode' });
@@ -458,7 +458,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // PATCH /console-api/access  { "lan": true, "tls": { "enabled": true, "certFile": "...", "keyFile": "..." } }
+      // PATCH /dashboard-api/access  { "lan": true, "tls": { "enabled": true, "certFile": "...", "keyFile": "..." } }
       if (method === 'PATCH' && path === '/access') {
         if (!options.access) {
           sendJson(res, 501, { error: 'Network access settings are not available in this server mode' });
@@ -469,7 +469,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // GET /console-api/devices
+      // GET /dashboard-api/devices
       if (method === 'GET' && path === '/devices') {
         sendJson(res, 200, {
           devices: devices.list(),
@@ -483,7 +483,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // POST /console-api/devices/challenge
+      // POST /dashboard-api/devices/challenge
       if (method === 'POST' && path === '/devices/challenge') {
         const body = await readBody(req);
         const label = typeof body.label === 'string' ? body.label : undefined;
@@ -495,7 +495,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // PATCH /console-api/devices/settings  { "defaultLifetimeDays": 30 | null }
+      // PATCH /dashboard-api/devices/settings  { "defaultLifetimeDays": 30 | null }
       if (method === 'PATCH' && path === '/devices/settings') {
         const body = await readBody(req);
         if (!('defaultLifetimeDays' in body)) {
@@ -507,8 +507,8 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // PATCH /console-api/devices/:id  { "name": "Lando's phone", "lifetimeDays": 7 | null }
-      // DELETE /console-api/devices/:id
+      // PATCH /dashboard-api/devices/:id  { "name": "Lando's phone", "lifetimeDays": 7 | null }
+      // DELETE /dashboard-api/devices/:id
       const devMatch = /^\/devices\/([^/]+)$/.exec(path);
       if (method === 'PATCH' && devMatch) {
         const deviceId = decodeURIComponent(devMatch[1]);
@@ -535,14 +535,14 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // POST /console-api/health/refresh
+      // POST /dashboard-api/health/refresh
       if (method === 'POST' && path === '/health/refresh') {
         await manager.refreshHealth();
         sendJson(res, 200, snapshotWithNet());
         return true;
       }
 
-      // POST /console-api/environments
+      // POST /dashboard-api/environments
       if (method === 'POST' && path === '/environments') {
         const body = await readBody(req);
         if (typeof body.path !== 'string' || !body.path.trim()) {
@@ -561,7 +561,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // PATCH / DELETE /console-api/environments/:id
+      // PATCH / DELETE /dashboard-api/environments/:id
       const envMatch = /^\/environments\/([^/]+)$/.exec(path);
       if (envMatch) {
         const envId = decodeURIComponent(envMatch[1]);
@@ -585,7 +585,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         }
       }
 
-      // POST /console-api/services/:envId/:serviceId/(ensure|start|stop|restart)
+      // POST /dashboard-api/services/:envId/:serviceId/(ensure|start|stop|restart)
       const svcMatch = /^\/services\/([^/]+)\/([^/]+)\/(ensure|start|stop|restart)$/.exec(path);
       if (method === 'POST' && svcMatch) {
         const envId = manager.resolveEnvId(
@@ -628,7 +628,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // POST /console-api/scripts/:envId/:scriptName/(run|stop)
+      // POST /dashboard-api/scripts/:envId/:scriptName/(run|stop)
       const scriptMatch = /^\/scripts\/([^/]+)\/([^/]+)\/(run|stop)$/.exec(path);
       if (method === 'POST' && scriptMatch) {
         const envId = decodeURIComponent(scriptMatch[1]);
@@ -646,7 +646,7 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
         return true;
       }
 
-      // GET / DELETE /console-api/logs/:key
+      // GET / DELETE /dashboard-api/logs/:key
       const logMatch = /^\/logs\/(.+)$/.exec(path);
       if (logMatch) {
         const key = decodeURIComponent(logMatch[1]);

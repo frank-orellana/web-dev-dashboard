@@ -10,8 +10,8 @@ interface StoredConfig {
 }
 
 export function defaultConfigPath(): string {
-  if (process.env.CONSOLE_ENVIRONMENTS) {
-    return resolve(process.env.CONSOLE_ENVIRONMENTS);
+  if (process.env.DASHBOARD_ENVIRONMENTS) {
+    return resolve(process.env.DASHBOARD_ENVIRONMENTS);
   }
   return join(homedir(), '.web-dev-dashboard', 'environments.json');
 }

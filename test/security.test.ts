@@ -5,18 +5,18 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DeviceStore } from '../server/devices.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 import { UI_CONTENT_SECURITY_POLICY, writePrivateFile } from '../server/security.ts';
 
-test('console API responses carry the base security headers', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-headers-'));
-  const manager = new ConsoleManager(new EnvironmentStore(root, join(root, 'environments.json')), {
+test('dashboard API responses carry the base security headers', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-headers-'));
+  const manager = new DashboardManager(new EnvironmentStore(root, join(root, 'environments.json')), {
     startHealthPolling: false,
   });
-  const handler = createConsoleApiHandler(manager, { devices: new DeviceStore(join(root, 'devices.json')) });
+  const handler = createDashboardApiHandler(manager, { devices: new DeviceStore(join(root, 'devices.json')) });
   const server = http.createServer((req, res) => {
     void handler(req, res).then((handled) => {
       if (!handled) res.end();
@@ -25,7 +25,7 @@ test('console API responses carry the base security headers', async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/console-api/health`);
+    const res = await fetch(`http://127.0.0.1:${port}/dashboard-api/health`);
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
     assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
@@ -43,7 +43,7 @@ test('the UI policy blocks framing and inline scripts', () => {
 });
 
 test('files that hold secrets are written readable by the owner only', { skip: process.platform === 'win32' }, () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-perms-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-perms-'));
   try {
     const file = join(root, 'devices.json');
     writePrivateFile(file, '{}');
@@ -60,7 +60,7 @@ test('files that hold secrets are written readable by the owner only', { skip: p
 });
 
 test('the device store writes its file with owner-only permissions', { skip: process.platform === 'win32' }, () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-devfile-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-devfile-'));
   try {
     const file = join(root, 'devices.json');
     const store = new DeviceStore(file);

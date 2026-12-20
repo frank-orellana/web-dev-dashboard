@@ -1,7 +1,7 @@
 import { chmodSync, writeFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 
-/** Headers every console response carries: no sniffing, no framing, no referrer leaks. */
+/** Headers every dashboard response carries: no sniffing, no framing, no referrer leaks. */
 export function setBaseHeaders(res: ServerResponse): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');

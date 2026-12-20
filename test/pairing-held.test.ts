@@ -5,19 +5,19 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DeviceStore } from '../server/devices.ts';
 import { MAX_FAILURES_PER_SOURCE } from '../server/pairingLimit.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 test('guesses whose bodies are held back still count against the limit', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-pair-held-'));
-  const manager = new ConsoleManager(new EnvironmentStore(root, join(root, 'environments.json')), {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-pair-held-'));
+  const manager = new DashboardManager(new EnvironmentStore(root, join(root, 'environments.json')), {
     startHealthPolling: false,
   });
   const devices = new DeviceStore(join(root, 'devices.json'));
-  const handler = createConsoleApiHandler(manager, { devices, getRemoteAddress: () => '192.168.1.60' });
+  const handler = createDashboardApiHandler(manager, { devices, getRemoteAddress: () => '192.168.1.60' });
   let arrived = 0;
   const server = http.createServer((req, res) => {
     arrived++;
@@ -36,7 +36,7 @@ test('guesses whose bodies are held back still count against the limit', async (
         host: '127.0.0.1',
         port,
         method: 'POST',
-        path: '/console-api/devices/pair',
+        path: '/dashboard-api/devices/pair',
         headers: { 'Content-Type': 'application/json', 'Content-Length': String(body.length) },
       });
       const status = new Promise<number>((resolve, reject) => {

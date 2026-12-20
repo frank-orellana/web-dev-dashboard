@@ -17,7 +17,7 @@ const ask = (store: DeviceStore, remoteAddress: string, headers: Record<string, 
   return { ok: allowDevice(req, res, store), ...out };
 };
 
-test('this PC and paired devices get in; others are sent to the console to pair', () => {
+test('this PC and paired devices get in; others are sent to the dashboard to pair', () => {
   const dir = mkdtempSync(join(tmpdir(), 'guard-'));
   try {
     const store = new DeviceStore(join(dir, 'devices.json'));

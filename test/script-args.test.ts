@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkScriptArgs, ConsoleManager, MAX_SCRIPT_ARGS_LENGTH } from '../server/processManager.ts';
+import { checkScriptArgs, DashboardManager, MAX_SCRIPT_ARGS_LENGTH } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 test('script arguments with shell operators, expansions or quotes are refused', () => {
@@ -38,11 +38,11 @@ test('script arguments have a length limit', () => {
 });
 
 test('a run request with unsafe arguments starts nothing', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-args-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-args-'));
   try {
     mkdirSync(join(root, 'app'), { recursive: true });
     writeFileSync(join(root, 'app', 'package.json'), JSON.stringify({ name: 'app', scripts: { hello: 'node -e 1' } }));
-    const manager = new ConsoleManager(new EnvironmentStore(join(root, 'app'), join(root, 'environments.json')), {
+    const manager = new DashboardManager(new EnvironmentStore(join(root, 'app'), join(root, 'environments.json')), {
       startHealthPolling: false,
     });
     try {

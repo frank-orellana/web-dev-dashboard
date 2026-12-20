@@ -41,9 +41,9 @@ const isUp = computed(
     props.service.status.state === 'otherEnv' ||
     props.service.status.state === 'self',
 );
-// The console itself is not started or stopped from its own page: it has Open and nothing else.
+// The dashboard itself is not started or stopped from its own page: it has Open and nothing else.
 const isSelf = computed(() => props.service.status.state === 'self');
-// Colors of the pill and dot: the console's own state is shown as a running service.
+// Colors of the pill and dot: the dashboard's own state is shown as a running service.
 const tone = computed(() => (isSelf.value ? 'running' : props.service.status.state));
 const isManaged = computed(() => props.service.status.managed);
 const isExternalLike = computed(

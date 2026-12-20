@@ -7,13 +7,13 @@ and how to use it; this file says how to change it.
 
 - `server/`: Node side. Runs TypeScript directly (no build step).
   - `standalone.ts`: the `serve` entry point (port 5190 by default).
-  - `api.ts`: the `/console-api/*` handler, shared by `standalone.ts` and the Vite dev middleware.
-  - `processManager.ts`: `ConsoleManager`. Starts and stops processes, probes health, computes service state.
-  - `discovery.ts`: reads a project's `package.json` and `dev-console.json` into services and scripts.
+  - `api.ts`: the `/dashboard-api/*` handler, shared by `standalone.ts` and the Vite dev middleware.
+  - `processManager.ts`: `DashboardManager`. Starts and stops processes, probes health, computes service state.
+  - `discovery.ts`: reads a project's `package.json` and `dev-dashboard.json` into services and scripts.
   - `recognize.ts`: describes a script from the command it runs (a table of known programs).
   - `devices.ts`, `guard.ts`: pairing and trusted devices. `guard.ts` is exported as `web-dev-dashboard/guard`.
   - `access.ts`: network access settings (LAN on or off, optional HTTPS), read from `access.json` and
-    the `CONSOLE_HOST` / `CONSOLE_TLS_*` variables. `AccessController` backs `GET`/`PATCH /access`.
+    the `DASHBOARD_HOST` / `DASHBOARD_TLS_*` variables. `AccessController` backs `GET`/`PATCH /access`.
   - `requestGuard.ts`: refuses cross-site requests, foreign `Host` names, and bodies without JSON.
     `pairingLimit.ts`: limits failed pairing attempts. `security.ts`: response headers, the UI's
     Content Security Policy, and `writePrivateFile` for the device and access files.
@@ -21,9 +21,9 @@ and how to use it; this file says how to change it.
   - `types.ts`: shared types. The UI imports it, type-only.
 - `src/`: Vue 3 UI. One component per view in `src/components/`.
   - `src/i18n/locales/en.ts` and `es.ts` must have the same keys. `es` is typed from `en`, so a missing key fails `pnpm build`.
-- `vite.config.ts`: the dev server, which also runs the console API as middleware.
+- `vite.config.ts`: the dev server, which also runs the dashboard API as middleware.
 - `test/`: `node:test` files, one per module.
-- `API.md`: HTTP API reference. `dev-console.schema.json`: the `dev-console.json` schema.
+- `API.md`: HTTP API reference. `dev-dashboard.schema.json`: the `dev-dashboard.json` schema.
 - `dist/`: built UI. Git-ignored; `pnpm serve` serves it.
 - `lib/`: compiled server for the published package. Git-ignored; `pnpm build:lib` writes it. `bin` and
   the `web-dev-dashboard/guard` export point here, because Node does not strip TypeScript under
@@ -33,8 +33,8 @@ and how to use it; this file says how to change it.
 
 ```sh
 pnpm install
-pnpm dev            # UI with hot reload; the console runs inside Vite
-pnpm serve          # standalone console on CONSOLE_PORT (default 5190)
+pnpm dev            # UI with hot reload; the dashboard runs inside Vite
+pnpm serve          # standalone dashboard on DASHBOARD_PORT (default 5190)
 pnpm test           # unit tests; no project needed
 pnpm build          # type check only (vue-tsc and tsc), does not bundle
 pnpm build:app      # rebuilds dist/; needed before `pnpm serve` shows UI changes
@@ -46,32 +46,32 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
 
 ## Experiments without touching real data
 
-- Use a spare port: `CONSOLE_PORT=5299`.
-- Point the stores at temp files: `CONSOLE_ENVIRONMENTS` and `CONSOLE_DEVICES`. The defaults live in
+- Use a spare port: `DASHBOARD_PORT=5299`.
+- Point the stores at temp files: `DASHBOARD_ENVIRONMENTS` and `DASHBOARD_DEVICES`. The defaults live in
   `~/.web-dev-dashboard/`, which is the user's real data.
-- Stop an instance you started with `POST http://127.0.0.1:<port>/console-api/console/stop`. Do not
+- Stop an instance you started with `POST http://127.0.0.1:<port>/dashboard-api/dashboard/stop`. Do not
   kill processes by name; stop only the ones you started.
 - Tests must use temp directories (`mkdtemp`) and pass stores explicitly, never the default paths.
 
 ## Working on this codebase
 
 - **Adding a program to command recognition:** add a rule in `RULE_LIST` in `server/recognize.ts` and
-  a case in `test/recognize.test.ts`. A `dev-console.json` entry always overrides recognition.
+  a case in `test/recognize.test.ts`. A `dev-dashboard.json` entry always overrides recognition.
 - **Adding a service state, skip reason, or kind:** update `server/types.ts`, the matching `en.ts` and
   `es.ts` entries, and every UI place that switches on it (`ServiceCard.vue`, `App.vue`'s health
   count, `CommandsView.vue`). Then run `pnpm build`.
 - **Adding an HTTP endpoint or changing a response:** update `server/api.ts`, `API.md`, and
   `test/api.test.ts`.
-- **Changing a `dev-console.json` key:** update `server/types.ts`, `dev-console.schema.json`, and the
+- **Changing a `dev-dashboard.json` key:** update `server/types.ts`, `dev-dashboard.schema.json`, and the
   table in README.md.
 - **Self-management:** when the managed folder is this package, discovery replaces the generic
-  dev/start/preview services with one `console` service (state `self`). Check changes to it with
-  `test/self-console.test.ts`, and with `pnpm serve` and `pnpm dev` on a spare port.
+  dev/start/preview services with one `dashboard` service (state `self`). Check changes to it with
+  `test/self-dashboard.test.ts`, and with `pnpm serve` and `pnpm dev` on a spare port.
 - **Threat model:** a paired device is trusted like the host PC. The threats are what someone can do
   without that trust: unpaired devices, other websites, and folders that are only being looked at. What
   a paired device can already do is not a vulnerability.
-- **Security surface:** the console listens on `127.0.0.1` by default. Network access (LAN) and HTTPS
-  are switched on from the Devices tab, which saves `access.json`; `CONSOLE_HOST` overrides it.
+- **Security surface:** the dashboard listens on `127.0.0.1` by default. Network access (LAN) and HTTPS
+  are switched on from the Devices tab, which saves `access.json`; `DASHBOARD_HOST` overrides it.
   Review `api.ts` (`isHostOnlyRoute`, the auth checks, the request guard) and `requestGuard.ts`
   before loosening any of them. A change to what a paired device may do belongs in the host-only list
   and in the UI gating (`DevicesView.vue`, `EnvironmentsView.vue`, `App.vue`'s `isHost`).
@@ -94,15 +94,15 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
    If you changed `package.json`, `bin`, `exports` or the server's files, also run `npm pack` and
    install the tarball in an empty folder. Run its `web-dev-dashboard` bin there: the source tree
    alone does not show whether the published package works.
-4. For server behavior, run `pnpm serve` on a spare port and query `/console-api/services` or
-   `/console-api/state`.
+4. For server behavior, run `pnpm serve` on a spare port and query `/dashboard-api/services` or
+   `/dashboard-api/state`.
 
 Unit tests do not cover the UI. If you did not open the UI, say so in your summary.
 
 ## Git
 
 - Small commits, one concern each. Each commit should pass `pnpm test` and `pnpm build`.
-- Subject line: `Area: plain summary`, as in the history (`Tools:` for the console, `Repo:` for
+- Subject line: `Area: plain summary`, as in the history (`Tools:` for the dashboard, `Repo:` for
   tooling and config).
 - Commit only when asked. Never commit `.env` files, credentials, or anything from
   `~/.web-dev-dashboard/`.
@@ -112,7 +112,7 @@ Unit tests do not cover the UI. If you did not open the UI, say so in your summa
 
 - Behavior and usage: `README.md`
 - HTTP API: `API.md`
-- Manifest format: `dev-console.schema.json`
+- Manifest format: `dev-dashboard.schema.json`
 - Shared types and state names: `server/types.ts`
 - Pairing flow: `server/devices.ts`, `server/guard.ts`, `src/components/DevicesView.vue`,
   `src/components/PairingGate.vue`

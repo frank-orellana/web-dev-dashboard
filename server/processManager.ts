@@ -8,7 +8,7 @@ import {
   discoverServices,
   readGitInfo,
   runPrefix,
-  type SelfConsole,
+  type SelfDashboard,
 } from './discovery.ts';
 import {
   classifyExternalOrigin,
@@ -19,7 +19,7 @@ import {
 } from './externalDiscovery.ts';
 import type { EnvironmentStore } from './store.ts';
 import type {
-  ConsoleStateSnapshot,
+  DashboardStateSnapshot,
   EnvironmentRecord,
   EnvironmentSnapshot,
   HealthProbe,
@@ -31,14 +31,14 @@ import type {
   ServiceStatus,
 } from './types.ts';
 
-export interface ConsoleManagerOptions {
+export interface DashboardManagerOptions {
   startHealthPolling?: boolean;
-  /** The console's own package and port, when it manages the folder it comes from. */
-  self?: SelfConsole;
+  /** The dashboard's own package and port, when it manages the folder it comes from. */
+  self?: SelfDashboard;
 }
 
 const SELF_CONTROL_MESSAGE =
-  'This is the developer console itself. Use Restart Console or Stop Console in the header.';
+  'This is the dev dashboard itself. Use Restart Dashboard or Stop Dashboard in the header.';
 
 const MAX_LOG_LINES = 500;
 const HEALTH_INTERVAL_MS = 15_000;
@@ -133,7 +133,7 @@ export function probeHttp(urlString: string, timeoutMs = HEALTH_TIMEOUT_MS): Pro
     try {
       const url = new URL(urlString);
       const client = url.protocol === 'https:' ? https : http;
-      // The console's own HTTPS certificate is often self-signed. A probe of this PC's loopback address only checks
+      // The dashboard's own HTTPS certificate is often self-signed. A probe of this PC's loopback address only checks
       // that the server answers, so it does not verify the certificate; other HTTPS hosts keep verification.
       const loopbackTls = url.protocol === 'https:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
       const req = client.get(
@@ -213,8 +213,8 @@ interface ManagedScriptRuntime {
   state: ScriptRunState;
 }
 
-export type ConsoleEvent =
-  | { type: 'state'; state: ConsoleStateSnapshot }
+export type DashboardEvent =
+  | { type: 'state'; state: DashboardStateSnapshot }
   | { type: 'log'; key: string; entry: LogEntry };
 
 interface ExternalMatch {
@@ -226,20 +226,20 @@ interface ExternalMatch {
   otherPath?: string;
 }
 
-export class ConsoleManager {
+export class DashboardManager {
   readonly store: EnvironmentStore;
   private services = new Map<string, ManagedServiceRuntime>();
   private externalMatches = new Map<string, ExternalMatch>();
   private scripts = new Map<string, ManagedScriptRuntime>();
   private health = new Map<string, HealthProbe>();
   private logs = new Map<string, LogEntry[]>();
-  private listeners = new Set<(event: ConsoleEvent) => void>();
+  private listeners = new Set<(event: DashboardEvent) => void>();
   private healthTimer?: ReturnType<typeof setInterval>;
   private activeProbe?: Promise<void>;
   private probeAgain = false;
-  private readonly self?: SelfConsole;
+  private readonly self?: SelfDashboard;
 
-  constructor(store: EnvironmentStore, options?: ConsoleManagerOptions) {
+  constructor(store: EnvironmentStore, options?: DashboardManagerOptions) {
     this.store = store;
     this.self = options?.self;
     if (options?.startHealthPolling !== false) {
@@ -272,14 +272,14 @@ export class ConsoleManager {
     return `cmd:${envId}:${scriptName}`;
   }
 
-  subscribe(listener: (event: ConsoleEvent) => void): () => void {
+  subscribe(listener: (event: DashboardEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
   }
 
-  private emit(event: ConsoleEvent): void {
+  private emit(event: DashboardEvent): void {
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -318,7 +318,7 @@ export class ConsoleManager {
     this.logs.set(key, []);
   }
 
-  /** The services of an environment as this console sees them. */
+  /** The services of an environment as this dashboard sees them. */
   private discover(env: EnvironmentRecord): ServiceDef[] {
     return discoverServices(env, this.self);
   }
@@ -333,7 +333,7 @@ export class ConsoleManager {
 
   async startService(envId: string, serviceId: string): Promise<ServiceStatus> {
     const { def } = this.findService(envId, serviceId);
-    if (def.kind === 'console') throw new Error(SELF_CONTROL_MESSAGE);
+    if (def.kind === 'dashboard') throw new Error(SELF_CONTROL_MESSAGE);
     const key = this.serviceKey(envId, serviceId);
     const existing = this.services.get(key);
     if (existing?.child && !existing.stopping) {
@@ -408,7 +408,7 @@ export class ConsoleManager {
 
   async stopService(envId: string, serviceId: string): Promise<ServiceStatus> {
     const { def } = this.findService(envId, serviceId);
-    if (def.kind === 'console') throw new Error(SELF_CONTROL_MESSAGE);
+    if (def.kind === 'dashboard') throw new Error(SELF_CONTROL_MESSAGE);
     const key = this.serviceKey(envId, serviceId);
     const runtime = this.services.get(key);
     const external = this.externalMatches.get(key);
@@ -524,7 +524,7 @@ export class ConsoleManager {
     const scripts = discoverScripts(env.path);
     const info = scripts.find((s) => s.name === scriptName);
     if (!info) throw new Error(`Script not found: ${scriptName}`);
-    if (!info.runnable) throw new Error(`Script "${scriptName}" is not runnable from the console`);
+    if (!info.runnable) throw new Error(`Script "${scriptName}" is not runnable from the dashboard`);
 
     const key = this.scriptKey(envId, scriptName);
     const current = this.scripts.get(key);
@@ -671,8 +671,8 @@ export class ConsoleManager {
       for (const env of envs) {
         if (!existsSync(env.path)) continue;
         for (const def of this.discover(env)) {
-          // The console answers this probe itself, so it is never probed over HTTP.
-          if (def.kind === 'console') continue;
+          // The dashboard answers this probe itself, so it is never probed over HTTP.
+          if (def.kind === 'dashboard') continue;
           const key = this.serviceKey(env.id, def.id);
           const runtime = this.services.get(key);
 
@@ -783,7 +783,7 @@ export class ConsoleManager {
     const managed = Boolean(runtime?.child);
 
     // This process is serving the request that asks, so it is running by definition.
-    if (def.kind === 'console') {
+    if (def.kind === 'dashboard') {
       return { state: 'self', managed: false, detectedUrl: def.url, logKey: key };
     }
 
@@ -818,7 +818,7 @@ export class ConsoleManager {
     };
   }
 
-  getSnapshot(): ConsoleStateSnapshot {
+  getSnapshot(): DashboardStateSnapshot {
     const records = this.store.list();
     const environments: EnvironmentSnapshot[] = records.map((rec) => {
       const exists = existsSync(rec.path);

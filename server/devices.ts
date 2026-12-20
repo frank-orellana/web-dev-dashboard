@@ -26,8 +26,8 @@ interface StoredDevicesFile {
 }
 
 export function defaultDevicesPath(): string {
-  if (process.env.CONSOLE_DEVICES) {
-    return resolve(process.env.CONSOLE_DEVICES);
+  if (process.env.DASHBOARD_DEVICES) {
+    return resolve(process.env.DASHBOARD_DEVICES);
   }
   return join(homedir(), '.web-dev-dashboard', 'devices.json');
 }

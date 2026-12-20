@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Detached standalone server for the developer console.
-// Serves the built UI from dist/ and the /console-api/* endpoints without Vite.
+// Detached standalone server for the dev dashboard.
+// Serves the built UI from dist/ and the /dashboard-api/* endpoints without Vite.
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
@@ -8,9 +8,9 @@ import https from 'node:https';
 import { dirname, extname, resolve, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AccessController, validateTls } from './access.ts';
-import { createConsoleApiHandler } from './api.ts';
+import { createDashboardApiHandler } from './api.ts';
 import { DeviceStore, getLanUrls } from './devices.ts';
-import { ConsoleManager } from './processManager.ts';
+import { DashboardManager } from './processManager.ts';
 import { EnvironmentStore } from './store.ts';
 import { setBaseHeaders, UI_CONTENT_SECURITY_POLICY } from './security.ts';
 
@@ -28,12 +28,12 @@ function findPackageRoot(start: string): string {
   return dir;
 }
 
-const consoleDir = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
+const dashboardDir = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
 const selfScript = fileURLToPath(import.meta.url);
-const distDir = resolve(consoleDir, 'dist');
-// The workspace the console manages: CONSOLE_ROOT, or the folder it was started from.
-const defaultRepoRoot = resolve(process.env.CONSOLE_ROOT || process.cwd());
-const PORT = Number(process.env.CONSOLE_PORT || process.env.PORT) || 5190;
+const distDir = resolve(dashboardDir, 'dist');
+// The workspace the dashboard manages: DASHBOARD_ROOT, or the folder it was started from.
+const defaultRepoRoot = resolve(process.env.DASHBOARD_ROOT || process.cwd());
+const PORT = Number(process.env.DASHBOARD_PORT || process.env.PORT) || 5190;
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -50,26 +50,26 @@ const access = new AccessController();
 const running = access.running;
 const problem = access.problem();
 if (problem) {
-  console.error(`Cannot start the console: ${problem}`);
+  console.error(`Cannot start the dashboard: ${problem}`);
   process.exit(1);
 }
 if (running.tls) {
   try {
     validateTls(running.tls);
   } catch (err) {
-    console.error(`Cannot start the console with HTTPS: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`Cannot start the dashboard with HTTPS: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
 }
 
 const store = new EnvironmentStore(defaultRepoRoot);
 const devices = new DeviceStore();
-const manager = new ConsoleManager(store, { self: { root: consoleDir, port: PORT, protocol: running.protocol } });
+const manager = new DashboardManager(store, { self: { root: dashboardDir, port: PORT, protocol: running.protocol } });
 
 let server: http.Server | https.Server;
 
 const restartSelf = async () => {
-  console.log('Restarting the developer console...');
+  console.log('Restarting the dev dashboard...');
   await new Promise<void>((done) => server.close(() => done()));
   await manager.dispose();
   const child = spawn(process.execPath, [selfScript], {
@@ -82,7 +82,7 @@ const restartSelf = async () => {
   process.exit(0);
 };
 
-const handleApi = createConsoleApiHandler(manager, {
+const handleApi = createDashboardApiHandler(manager, {
   devices,
   port: PORT,
   access,
@@ -99,7 +99,7 @@ const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse
   if (!existsSync(distDir)) {
     res.statusCode = 503;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.end('Console UI is not built yet. Run the "build:app" script of web-dev-dashboard first, or use its "dev" script.\n');
+    res.end('Dashboard UI is not built yet. Run the "build:app" script of web-dev-dashboard first, or use its "dev" script.\n');
     return;
   }
 
@@ -137,13 +137,13 @@ server = running.tls
   : http.createServer(handleRequest);
 
 server.listen(PORT, running.host, () => {
-  console.log(`Developer console listening at ${running.protocol}://localhost:${PORT}`);
+  console.log(`Developer dashboard listening at ${running.protocol}://localhost:${PORT}`);
   if (running.lanEnabled) {
     for (const url of getLanUrls(PORT, running.protocol)) {
       console.log(`LAN (trusted devices): ${url}`);
     }
   } else {
-    console.log('Only this PC can reach the console. Turn on network access in the Devices tab to pair phones.');
+    console.log('Only this PC can reach the dashboard. Turn on network access in the Devices tab to pair phones.');
   }
   console.log(`Primary workspace: ${defaultRepoRoot}`);
 });

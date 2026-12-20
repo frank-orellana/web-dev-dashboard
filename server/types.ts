@@ -1,4 +1,4 @@
-export type ServiceKind = 'dev' | 'preview' | 'api' | 'tool' | 'custom' | 'console';
+export type ServiceKind = 'dev' | 'preview' | 'api' | 'tool' | 'custom' | 'dashboard';
 
 export type ServiceLifecycleState =
   | 'running'
@@ -8,7 +8,7 @@ export type ServiceLifecycleState =
   | 'unhealthy'
   | 'crashed'
   | 'stopped'
-  /** The developer console itself, serving this page: it cannot be started or stopped here. */
+  /** The dev dashboard itself, serving this page: it cannot be started or stopped here. */
   | 'self';
 
 export interface CustomServiceDef {
@@ -127,7 +127,7 @@ export interface ManifestServiceDef {
   cmdHints?: string[];
 }
 
-export interface DevConsoleManifest {
+export interface DevDashboardManifest {
   $schema?: string;
   services?: ManifestServiceDef[];
   /** Folders (relative to the project) whose sub-folders with a `dev` script are listed as tool apps. */
@@ -143,7 +143,7 @@ export interface ScriptInfo {
   description: string;
   details?: string;
   category: ScriptCategory;
-  /** The program the command runs, when the console recognizes it (e.g. "vite"). */
+  /** The program the command runs, when the dashboard recognizes it (e.g. "vite"). */
   tool?: string;
   runnable: boolean;
   reason?: ScriptSkipReason;
@@ -206,9 +206,9 @@ export interface NetworkInfo {
   port: number;
   /** Addresses other devices can open. Empty unless network access is on. */
   lanUrls: string[];
-  /** True when devices on the network can reach the console (network access is on). */
+  /** True when devices on the network can reach the dashboard (network access is on). */
   lanEnabled: boolean;
-  /** The protocol the console serves: https when TLS is on. */
+  /** The protocol the dashboard serves: https when TLS is on. */
   protocol: 'http' | 'https';
   isLocalClient: boolean;
   currentDeviceId?: string;
@@ -227,7 +227,7 @@ export interface AccessSettings {
   tls: TlsSettings;
 }
 
-/** The address and protocol a console runs with. */
+/** The address and protocol a dashboard runs with. */
 export interface EffectiveAccess {
   host: string;
   lanEnabled: boolean;
@@ -247,7 +247,7 @@ export interface AccessView {
   restartRequired: boolean;
 }
 
-export interface ConsoleStateSnapshot {
+export interface DashboardStateSnapshot {
   updatedAt: number;
   primaryEnvId: string;
   environments: EnvironmentSnapshot[];

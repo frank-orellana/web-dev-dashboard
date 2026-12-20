@@ -40,15 +40,15 @@ npm install        # once, in the dashboard's folder
 npm run serve      # then open http://localhost:5190
 ```
 
-The dashboard manages the folder named by `CONSOLE_ROOT`, or its own folder when that is not set.
-To manage another project, set `CONSOLE_ROOT` first:
+The dashboard manages the folder named by `DASHBOARD_ROOT`, or its own folder when that is not set.
+To manage another project, set `DASHBOARD_ROOT` first:
 
 ```sh
-CONSOLE_ROOT=/path/to/project npm run serve               # macOS, Linux
+DASHBOARD_ROOT=/path/to/project npm run serve               # macOS, Linux
 ```
 
 ```powershell
-$env:CONSOLE_ROOT = "C:\path\to\project"; npm run serve   # Windows PowerShell
+$env:DASHBOARD_ROOT = "C:\path\to\project"; npm run serve   # Windows PowerShell
 ```
 
 The browser UI is built into `dist/`. After you change anything under `src/`, run
@@ -65,7 +65,7 @@ be paired once. Phones can pair only after network access is on (see
 [Network access and HTTPS](#network-access-and-https)).
 
 1. On the PC, open **Devices**, turn on **Allow devices on the network** under **Network access**,
-   save, and restart the console. Then choose **Generate Pairing Code**.
+   save, and restart the dashboard. Then choose **Generate Pairing Code**.
 2. Scan the QR code with the phone's camera. The phone opens the dashboard and pairs itself.
    Or open the LAN address on the phone and type the six-digit code.
 
@@ -83,17 +83,17 @@ lifetime. Use **Rename** to change a device's name, and **Revoke** to remove acc
 
 The dashboard starts on this PC only: its address is `127.0.0.1`, so no other computer or phone can
 reach it. The **Network access** card on the **Devices** tab changes that. Only the PC that runs the
-console can use the card.
+dashboard can use the card.
 
-- **Allow devices on the network** makes the console listen on every network interface. The LAN
+- **Allow devices on the network** makes the dashboard listen on every network interface. The LAN
   addresses it finds appear under **Devices**, and the pairing code and QR code become available.
-- **Use HTTPS** serves the console over HTTPS. Enter the path to a certificate file and its private
-  key, both in PEM format. The console checks that they load before it saves the change. Phones must
+- **Use HTTPS** serves the dashboard over HTTPS. Enter the path to a certificate file and its private
+  key, both in PEM format. The dashboard checks that they load before it saves the change. Phones must
   trust the certificate: a self-signed certificate shows a warning on each device until it is
   installed there.
 
 Both settings are saved in `access.json` in `~/.web-dev-dashboard/`, or the path set in
-`CONSOLE_ACCESS`. They take effect after the console restarts; the card shows a **Restart console**
+`DASHBOARD_ACCESS`. They take effect after the dashboard restarts; the card shows a **Restart dashboard**
 button when a restart is needed. Environment variables override the saved settings (see
 [Environment variables](#environment-variables)), and the card says so when one does.
 
@@ -103,7 +103,7 @@ token travels unencrypted, so anyone on the same network can read it.
 ## How trusted devices are recognized and stored
 
 Trusted devices are kept in a plain JSON file, not a database. It is `devices.json` in
-`~/.web-dev-dashboard/`, or the path set in `CONSOLE_DEVICES`. For each device the file holds the
+`~/.web-dev-dashboard/`, or the path set in `DASHBOARD_DEVICES`. For each device the file holds the
 name, the pairing and last-seen times, the expiry, and a SHA-256 hash of the device's secret. The
 secret itself is never stored, so a copy of the file cannot be used to sign in. Deleting the file
 forgets every device.
@@ -118,13 +118,13 @@ How a device proves who it is depends on the client:
 - **Scripts, agents and the `guard` helper** do not use cookies. The pairing response returns a
   token once, and they send it as `Authorization: Bearer <token>`.
 
-On each request the console takes the cookie or the Bearer token, hashes it with SHA-256, and
+On each request the dashboard takes the cookie or the Bearer token, hashes it with SHA-256, and
 compares it with the stored hashes in constant time. A device whose expiry has passed is refused
 even if its cookie is still in the browser. The last-seen time is saved at most once a minute, so it
 can trail the real time by up to a minute.
 
 Localhost is always trusted and never needs a device. Pairing codes are held in memory only: they
-expire after five minutes, and a console restart discards them.
+expire after five minutes, and a dashboard restart discards them.
 
 ## Commands
 
@@ -148,12 +148,12 @@ and Sass, Prisma, and deploy tools. A script that runs something unknown keeps a
 description.
 
 Recognition only fills in what is missing. A description, category or runnable setting in
-`dev-console.json` always wins.
+`dev-dashboard.json` always wins.
 
-## Configure a project: dev-console.json
+## Configure a project: dev-dashboard.json
 
-Add a `dev-console.json` file to the project's root to change what the dashboard shows. It is
-checked against `dev-console.schema.json`, which the package exports.
+Add a `dev-dashboard.json` file to the project's root to change what the dashboard shows. It is
+checked against `dev-dashboard.schema.json`, which the package exports.
 
 | Key | Meaning |
 |---|---|
@@ -176,28 +176,28 @@ settings of folders you only look at.
 - A paired device (a phone, a tablet, or another computer that pairs) can see the apps, health,
   scripts, logs, and device list. It can start and stop services and run `package.json` scripts.
 - Only this PC can add or remove folders, add a custom service command, pair devices, rename,
-  revoke or change the lifetime of a device, change network access, and restart or stop the console.
+  revoke or change the lifetime of a device, change network access, and restart or stop the dashboard.
   Other devices get `403 host_only` for these, and the controls are hidden from them. This keeps
   decisions about trust on this PC; it is not a sandbox for paired devices.
 
 **Shell-level control.** The dashboard runs commands through a shell as the user who started it, with
 that user's files and permissions. A registered folder runs whatever its `package.json` scripts and
-`dev-console.json` describe when a service or script from it starts. So:
+`dev-dashboard.json` describe when a service or script from it starts. So:
 
-- Registering a folder means trusting its code. Its `package.json` scripts and any `dev-console.json`
+- Registering a folder means trusting its code. Its `package.json` scripts and any `dev-dashboard.json`
   custom service command run as you when you start them, from this PC or from a paired device.
 - A paired device can start any command set up in a registered folder, and pass arguments to its
   scripts. Arguments that contain shell operators or quoting (`;`, `&`, `|`, `<`, `>`, backticks,
   `$(`, quotes and similar) are refused with `400`, so an argument cannot chain another command. Flags
   are passed through, and many tools have flags that delete or write files or load code, so a paired
   device can do what you can do.
-- Logs and the state the console shows include the command lines and the output of your servers. If a
+- Logs and the state the dashboard shows include the command lines and the output of your servers. If a
   script prints a secret, paired devices can read it.
 
-**Requests from browsers and other sites.** The console refuses a request that comes from another
-website (an `Origin` or `Sec-Fetch-Site` header that does not match the console), and a request from
+**Requests from browsers and other sites.** The dashboard refuses a request that comes from another
+website (an `Origin` or `Sec-Fetch-Site` header that does not match the dashboard), and a request from
 this PC that is addressed to a name other than `localhost`, `127.0.0.1` or `[::1]`. The second check
-stops a web page on another site from using your browser to reach the console through DNS
+stops a web page on another site from using your browser to reach the dashboard through DNS
 rebinding. Requests that change data must send `Content-Type: application/json`. Responses send
 `X-Content-Type-Options`, `X-Frame-Options: DENY`, a `Referrer-Policy`, and a Content Security
 Policy for the UI.
@@ -210,9 +210,9 @@ connections.
 **Folders you only look at.** To show a folder's branch and changes, the dashboard runs `git` with the
 folder's own fsmonitor, hooks and filters turned off. Edits inside submodules are not shown.
 
-**Proxies and tunnels.** The console treats a request as coming from this PC when the connection comes
+**Proxies and tunnels.** The dashboard treats a request as coming from this PC when the connection comes
 from this PC and the request names a local host. A proxy or tunnel on this PC that forwards outside
-requests would therefore look local to the console. Do not put one in front of the console; use the
+requests would therefore look local to the dashboard. Do not put one in front of the dashboard; use the
 network access and HTTPS settings instead.
 
 ## Protect your own tools with the pairing
@@ -234,20 +234,20 @@ const server = http.createServer((req, res) => {
 `allowDevice` returns `true` for requests it lets through. For the others it answers and returns
 `false`, so the tool only has to stop there. A request that a browser sends for a page on another host
 gets `403`, even from this PC or a paired device; pages on the same host may use any port. The check reads the same device list as the dashboard,
-so the tool must see the same `CONSOLE_DEVICES` file, and `CONSOLE_PORT` must match the dashboard's
+so the tool must see the same `DASHBOARD_DEVICES` file, and `DASHBOARD_PORT` must match the dashboard's
 port when that is not the default.
 
 ## Environment variables
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CONSOLE_PORT` | `5190` | Port of the dashboard. |
-| `CONSOLE_HOST` | `127.0.0.1` | Address the standalone server listens on. Set it to override the network access setting; `0.0.0.0` listens on every interface. |
-| `CONSOLE_TLS_CERT`, `CONSOLE_TLS_KEY` | not set | Certificate and private key (PEM) that turn on HTTPS. Both are needed: the console does not start with only one. They override the HTTPS settings in the Devices tab. |
-| `CONSOLE_ACCESS` | `~/.web-dev-dashboard/access.json` | Saved network access settings (the Devices tab). |
-| `CONSOLE_ROOT` | the working folder | The project the dashboard manages. |
-| `CONSOLE_ENVIRONMENTS` | `~/.web-dev-dashboard/environments.json` | Registered checkouts. |
-| `CONSOLE_DEVICES` | `~/.web-dev-dashboard/devices.json` | Paired devices. |
+| `DASHBOARD_PORT` | `5190` | Port of the dashboard. |
+| `DASHBOARD_HOST` | `127.0.0.1` | Address the standalone server listens on. Set it to override the network access setting; `0.0.0.0` listens on every interface. |
+| `DASHBOARD_TLS_CERT`, `DASHBOARD_TLS_KEY` | not set | Certificate and private key (PEM) that turn on HTTPS. Both are needed: the dashboard does not start with only one. They override the HTTPS settings in the Devices tab. |
+| `DASHBOARD_ACCESS` | `~/.web-dev-dashboard/access.json` | Saved network access settings (the Devices tab). |
+| `DASHBOARD_ROOT` | the working folder | The project the dashboard manages. |
+| `DASHBOARD_ENVIRONMENTS` | `~/.web-dev-dashboard/environments.json` | Registered checkouts. |
+| `DASHBOARD_DEVICES` | `~/.web-dev-dashboard/devices.json` | Paired devices. |
 
 ## Develop it
 
@@ -256,7 +256,7 @@ contributor workflow; the instructions above use npm.
 
 ```sh
 pnpm install
-pnpm dev                                  # the UI with hot reload; set CONSOLE_ROOT to manage a project
+pnpm dev                                  # the UI with hot reload; set DASHBOARD_ROOT to manage a project
 pnpm test                                 # unit tests (no project needed)
 pnpm build                                # type check
 pnpm build:app                            # build the UI served by the standalone server

@@ -32,7 +32,7 @@ function touch(dir: string): void {
 }
 
 test("reading a folder's git state runs no program named by that repository", () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-git-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-git-'));
   const slashed = root.replace(/\\/g, '/');
   try {
     const repo = join(root, 'repo');

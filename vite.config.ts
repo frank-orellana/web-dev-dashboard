@@ -2,26 +2,26 @@ import { resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
-import { createConsoleApiHandler } from './server/api.ts';
+import { createDashboardApiHandler } from './server/api.ts';
 import { DeviceStore } from './server/devices.ts';
-import { ConsoleManager } from './server/processManager.ts';
+import { DashboardManager } from './server/processManager.ts';
 import { EnvironmentStore } from './server/store.ts';
 
-const consoleRoot = fileURLToPath(new URL('.', import.meta.url));
-// The workspace the console manages: CONSOLE_ROOT, or the folder it was started from.
-const repoRoot = resolve(process.env.CONSOLE_ROOT || process.cwd());
-const consolePort = Number(process.env.CONSOLE_PORT) || 5190;
+const dashboardRoot = fileURLToPath(new URL('.', import.meta.url));
+// The workspace the dashboard manages: DASHBOARD_ROOT, or the folder it was started from.
+const repoRoot = resolve(process.env.DASHBOARD_ROOT || process.cwd());
+const dashboardPort = Number(process.env.DASHBOARD_PORT) || 5190;
 
-const consoleApiPlugin = (): Plugin => ({
-  name: 'console-api',
+const dashboardApiPlugin = (): Plugin => ({
+  name: 'dashboard-api',
   apply: 'serve',
   configureServer(server) {
     const store = new EnvironmentStore(repoRoot);
     const devices = new DeviceStore();
-    const manager = new ConsoleManager(store, { self: { root: consoleRoot, port: consolePort } });
-    const handler = createConsoleApiHandler(manager, {
+    const manager = new DashboardManager(store, { self: { root: dashboardRoot, port: dashboardPort } });
+    const handler = createDashboardApiHandler(manager, {
       devices,
-      port: consolePort,
+      port: dashboardPort,
       onRestart: async () => {
         await manager.dispose();
         await server.restart();
@@ -34,7 +34,7 @@ const consoleApiPlugin = (): Plugin => ({
     });
 
     server.middlewares.use((req, res, next) => {
-      if (!req.url?.startsWith('/console-api')) return next();
+      if (!req.url?.startsWith('/dashboard-api')) return next();
       void handler(req, res);
     });
 
@@ -45,11 +45,11 @@ const consoleApiPlugin = (): Plugin => ({
 });
 
 export default defineConfig({
-  root: consoleRoot,
-  plugins: [vue(), consoleApiPlugin()],
+  root: dashboardRoot,
+  plugins: [vue(), dashboardApiPlugin()],
   server: {
     host: '127.0.0.1',
-    port: consolePort,
+    port: dashboardPort,
     fs: { allow: [repoRoot] },
   },
 });

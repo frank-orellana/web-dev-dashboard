@@ -5,19 +5,19 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DEVICE_COOKIE_NAME, DeviceStore } from '../server/devices.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
-test('paired devices use the dashboard but cannot change trust, folders or the console', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-host-only-'));
+test('paired devices use the dashboard but cannot change trust, folders or the dashboard', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-host-only-'));
   const devices = new DeviceStore(join(root, 'devices.json'));
-  const manager = new ConsoleManager(new EnvironmentStore(root, join(root, 'environments.json')), {
+  const manager = new DashboardManager(new EnvironmentStore(root, join(root, 'environments.json')), {
     startHealthPolling: false,
   });
   let stopCalled = false;
-  const handler = createConsoleApiHandler(manager, {
+  const handler = createDashboardApiHandler(manager, {
     devices,
     // The test chooses who is calling with the x-test-remote header; 127.0.0.1 is the host PC.
     getRemoteAddress: (req) => (req.headers['x-test-remote'] as string | undefined) ?? '127.0.0.1',
@@ -32,7 +32,7 @@ test('paired devices use the dashboard but cannot change trust, folders or the c
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
-  const base = `http://127.0.0.1:${port}/console-api`;
+  const base = `http://127.0.0.1:${port}/dashboard-api`;
 
   const { code } = devices.createPairingChallenge('Hall');
   const { rawToken } = devices.redeemPairing({ code, name: 'Phone' });
@@ -64,7 +64,7 @@ test('paired devices use the dashboard but cannot change trust, folders or the c
     assert.equal(rename.status, 403);
     assert.equal(devices.list()[0].name, 'Phone');
 
-    const stop = await fetch(`${base}/console/stop`, { method: 'POST', headers: phone });
+    const stop = await fetch(`${base}/dashboard/stop`, { method: 'POST', headers: phone });
     assert.equal(stop.status, 403);
     assert.equal(stopCalled, false);
 

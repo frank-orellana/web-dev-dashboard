@@ -1,5 +1,5 @@
 // Reads what a package.json script does from the command it runs, so most scripts need no
-// dev-console.json entry. Each step of a `&&` chain is matched by its program and, for some
+// dev-dashboard.json entry. Each step of a `&&` chain is matched by its program and, for some
 // programs, its first word (`vite build`, `prisma migrate`). Unknown programs are left alone, and
 // those scripts keep their generic description.
 import type { ScriptCategory, ScriptSkipReason } from './types.ts';
@@ -10,7 +10,7 @@ export interface CommandRecognition {
   /** One sentence on what the command does, without a final full stop. */
   summary: string;
   category?: ScriptCategory;
-  /** Why the console should not run the command as a one-shot task. */
+  /** Why the dashboard should not run the command as a one-shot task. */
   skip?: ScriptSkipReason;
   /** Whether extra CLI arguments can be passed on to the program. */
   acceptsArgs: boolean;
@@ -165,7 +165,7 @@ const RULE_LIST: [string, Rule][] = [
   ['rm', { summary: 'Deletes files or folders', category: 'other' }],
   ['del-cli', { summary: 'Deletes files or folders', category: 'other' }],
 
-  // Publishing and deploying: recognized so they are never run from the console
+  // Publishing and deploying: recognized so they are never run from the dashboard
   ['git push', { summary: 'Pushes commits to a git remote', category: 'release', publishes: true }],
   ['npm publish', { summary: 'Publishes the package to the npm registry', category: 'release', publishes: true }],
   ['pnpm publish', { summary: 'Publishes the package to the npm registry', category: 'release', publishes: true }],

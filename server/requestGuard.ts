@@ -14,7 +14,7 @@ function sameOrigin(origin: string, host: string | undefined): boolean {
   try {
     return new URL(origin).host.toLowerCase() === host.toLowerCase();
   } catch {
-    // "null" and other malformed origins are never the console's own origin
+    // "null" and other malformed origins are never the dashboard's own origin
     return false;
   }
 }
@@ -32,7 +32,7 @@ export function refuseForeignHost(req: IncomingMessage, remoteAddress: string | 
     return {
       status: 403,
       error: 'foreign_host',
-      message: 'Open the console at localhost, 127.0.0.1 or [::1].',
+      message: 'Open the dashboard at localhost, 127.0.0.1 or [::1].',
     };
   }
   return undefined;
@@ -42,7 +42,7 @@ export function refuseForeignHost(req: IncomingMessage, remoteAddress: string | 
  * Refuses requests that a web page on another site could send through the user's browser.
  *
  * A page can send a cross-site POST without any preflight when its body is text/plain or a form.
- * Browsers always send Origin on such requests, so an Origin that is not this console's own host
+ * Browsers always send Origin on such requests, so an Origin that is not this dashboard's own host
  * is refused. Body requests must also be application/json, which a cross-site page cannot send
  * without a preflight that this server never answers.
  */
@@ -52,14 +52,14 @@ export function refuseCrossSite(req: IncomingMessage): Refusal | undefined {
     return {
       status: 403,
       error: 'cross_site_request',
-      message: 'Requests from another site are refused. Use the console from its own address.',
+      message: 'Requests from another site are refused. Use the dashboard from its own address.',
     };
   }
   if (req.headers['sec-fetch-site'] === 'cross-site') {
     return {
       status: 403,
       error: 'cross_site_request',
-      message: 'Requests from another site are refused. Use the console from its own address.',
+      message: 'Requests from another site are refused. Use the dashboard from its own address.',
     };
   }
   const method = (req.method ?? 'GET').toUpperCase();

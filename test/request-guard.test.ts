@@ -5,9 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DeviceStore } from '../server/devices.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 interface Reply {
@@ -25,7 +25,7 @@ function send(
         host: '127.0.0.1',
         port,
         method: opts.method,
-        path: `/console-api${opts.path}`,
+        path: `/dashboard-api${opts.path}`,
         headers: { host: `127.0.0.1:${port}`, ...(opts.headers ?? {}) },
       },
       (res) => {
@@ -43,8 +43,8 @@ function send(
   });
 }
 
-async function withConsole(run: (port: number, root: string) => Promise<void>): Promise<void> {
-  const root = mkdtempSync(join(tmpdir(), 'console-guard-'));
+async function withDashboard(run: (port: number, root: string) => Promise<void>): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-guard-'));
   const primaryDir = join(root, 'primary');
   const otherDir = join(root, 'other');
   mkdirSync(primaryDir, { recursive: true });
@@ -52,8 +52,8 @@ async function withConsole(run: (port: number, root: string) => Promise<void>): 
   writeFileSync(join(primaryDir, 'package.json'), JSON.stringify({ name: 'primary' }));
   writeFileSync(join(otherDir, 'package.json'), JSON.stringify({ name: 'other' }));
   const store = new EnvironmentStore(primaryDir, join(root, 'environments.json'));
-  const manager = new ConsoleManager(store, { startHealthPolling: false });
-  const handler = createConsoleApiHandler(manager, { devices: new DeviceStore(join(root, 'devices.json')) });
+  const manager = new DashboardManager(store, { startHealthPolling: false });
+  const handler = createDashboardApiHandler(manager, { devices: new DeviceStore(join(root, 'devices.json')) });
   const server = http.createServer((req, res) => {
     void handler(req, res).then((handled) => {
       if (!handled) res.end();
@@ -71,7 +71,7 @@ async function withConsole(run: (port: number, root: string) => Promise<void>): 
 }
 
 test('a request from another site is refused, even from the local machine', async () => {
-  await withConsole(async (port) => {
+  await withDashboard(async (port) => {
     const reply = await send(port, {
       method: 'POST',
       path: '/health/refresh',
@@ -84,14 +84,14 @@ test('a request from another site is refused, even from the local machine', asyn
 });
 
 test('an Origin of "null" (sandboxed or file pages) is refused', async () => {
-  await withConsole(async (port) => {
+  await withDashboard(async (port) => {
     const reply = await send(port, { method: 'POST', path: '/health/refresh', headers: { origin: 'null' } });
     assert.equal(reply.status, 403);
   });
 });
 
-test('a request whose Origin is the console itself is allowed', async () => {
-  await withConsole(async (port) => {
+test('a request whose Origin is the dashboard itself is allowed', async () => {
+  await withDashboard(async (port) => {
     const reply = await send(port, {
       method: 'POST',
       path: '/health/refresh',
@@ -102,14 +102,14 @@ test('a request whose Origin is the console itself is allowed', async () => {
 });
 
 test('Sec-Fetch-Site: cross-site is refused on reads too', async () => {
-  await withConsole(async (port) => {
+  await withDashboard(async (port) => {
     const reply = await send(port, { method: 'GET', path: '/state', headers: { 'sec-fetch-site': 'cross-site' } });
     assert.equal(reply.status, 403);
   });
 });
 
 test('a body must be application/json', async () => {
-  await withConsole(async (port, root) => {
+  await withDashboard(async (port, root) => {
     const body = JSON.stringify({ path: join(root, 'other') });
     const asText = await send(port, {
       method: 'POST',
@@ -138,7 +138,7 @@ test('a body must be application/json', async () => {
 });
 
 test('a local request addressed by another name is refused (DNS rebinding)', async () => {
-  await withConsole(async (port) => {
+  await withDashboard(async (port) => {
     const foreign = await send(port, {
       method: 'GET',
       path: '/state',

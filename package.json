@@ -1,7 +1,7 @@
 {
   "name": "web-dev-dashboard",
   "version": "0.1.0",
-  "description": "Local developer dashboard: starts and watches a project's dev, preview and tool servers, shows health and documented package.json scripts (configured by dev-console.json), pairs LAN devices, and manages other local checkouts.",
+  "description": "Local developer dashboard: starts and watches a project's dev, preview and tool servers, shows health and documented package.json scripts (configured by dev-dashboard.json), pairs LAN devices, and manages other local checkouts.",
   "keywords": [
     "dashboard",
     "developer-tools",
@@ -35,12 +35,12 @@
       "types": "./lib/server/guard.d.ts",
       "default": "./lib/server/guard.js"
     },
-    "./dev-console.schema.json": "./dev-console.schema.json"
+    "./dev-dashboard.schema.json": "./dev-dashboard.schema.json"
   },
   "files": [
     "lib/",
     "dist/",
-    "dev-console.schema.json",
+    "dev-dashboard.schema.json",
     "API.md",
     "README.md",
     "LICENSE"

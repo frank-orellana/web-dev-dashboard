@@ -8,7 +8,7 @@ import type {
   PairingChallenge,
   TrustedDeviceInfo,
 } from '../../server/types.ts';
-import { consoleApi } from '../api.ts';
+import { dashboardApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
 
 const emit = defineEmits<{
@@ -22,7 +22,7 @@ const LIFETIME_CHOICES: (number | null)[] = [1, 7, 30, 90, 365, null];
 /** Hosts that only reach this PC, and hosts that listen on every interface. */
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const ALL_INTERFACE_HOSTS = ['0.0.0.0', '::'];
-/** Time given to the console to start again before the browser follows it to its new address. */
+/** Time given to the dashboard to start again before the browser follows it to its new address. */
 const RESTART_WAIT_MS = 2500;
 
 const devices = ref<TrustedDeviceInfo[]>([]);
@@ -47,7 +47,7 @@ const accessKey = ref('');
 const savingAccess = ref(false);
 const restarting = ref(false);
 
-/** Only the computer that runs the console may change devices, network access and folders. */
+/** Only the computer that runs the dashboard may change devices, network access and folders. */
 const isHost = computed(() => network.value?.isLocalClient === true);
 
 /** Bumped when a pairing code is created. A list fetched before that must not drop the new code. */
@@ -66,7 +66,7 @@ const formattedCode = computed(() => {
   return c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
 });
 
-// Opening this link on a phone pairs it: the console redeems the one-time token in the URL.
+// Opening this link on a phone pairs it: the dashboard redeems the one-time token in the URL.
 const directPairUrl = computed(() => {
   if (!activeChallenge.value || !pairBase.value) return '';
   return `${pairBase.value}/?pair=${encodeURIComponent(activeChallenge.value.token)}`;
@@ -118,7 +118,7 @@ function stopAutoRefresh() {
 async function load() {
   const version = challengeVersion;
   try {
-    const res = await consoleApi.getDevices();
+    const res = await dashboardApi.getDevices();
     devices.value = res.devices;
     network.value = res.network;
     defaultLifetime.value = res.settings.defaultLifetimeDays;
@@ -150,7 +150,7 @@ async function refreshNow() {
 async function generate() {
   generating.value = true;
   try {
-    const res = await consoleApi.createPairingChallenge(label.value.trim() || undefined);
+    const res = await dashboardApi.createPairingChallenge(label.value.trim() || undefined);
     challengeVersion++;
     activeChallenge.value = res.challenge;
     network.value = res.network;
@@ -165,7 +165,7 @@ async function generate() {
 async function revoke(dev: TrustedDeviceInfo) {
   if (!window.confirm(t.devices.confirmRevoke(dev.name))) return;
   try {
-    const res = await consoleApi.revokeDevice(dev.id);
+    const res = await dashboardApi.revokeDevice(dev.id);
     devices.value = res.devices;
     emit('notice', 'ok', t.devices.revokedOk(dev.name));
   } catch (err) {
@@ -190,7 +190,7 @@ async function saveRename(dev: TrustedDeviceInfo) {
     return;
   }
   try {
-    const res = await consoleApi.renameDevice(dev.id, name);
+    const res = await dashboardApi.renameDevice(dev.id, name);
     devices.value = res.devices;
     cancelRename();
     emit('notice', 'ok', t.devices.renamedOk(res.device.name));
@@ -217,7 +217,7 @@ async function changeLifetime(dev: TrustedDeviceInfo, event: Event) {
   // Show the menu's placeholder again: the lifetime is set, not selected.
   select.value = '';
   try {
-    const res = await consoleApi.setDeviceLifetime(dev.id, value);
+    const res = await dashboardApi.setDeviceLifetime(dev.id, value);
     devices.value = res.devices;
     emit('notice', 'ok', t.devices.lifetimeUpdated(dev.name));
   } catch (err) {
@@ -228,7 +228,7 @@ async function changeLifetime(dev: TrustedDeviceInfo, event: Event) {
 async function changeDefault(event: Event) {
   const select = event.target as HTMLSelectElement;
   try {
-    const res = await consoleApi.setDefaultLifetime(parseChoice(select.value));
+    const res = await dashboardApi.setDefaultLifetime(parseChoice(select.value));
     defaultLifetime.value = res.settings.defaultLifetimeDays;
     emit('notice', 'ok', t.devices.defaultSaved);
   } catch (err) {
@@ -253,7 +253,7 @@ function applyAccess(view: AccessView) {
 
 async function loadAccess() {
   try {
-    applyAccess(await consoleApi.getAccess());
+    applyAccess(await dashboardApi.getAccess());
   } catch (err) {
     emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
   }
@@ -262,7 +262,7 @@ async function loadAccess() {
 async function saveAccess() {
   savingAccess.value = true;
   try {
-    const view = await consoleApi.updateAccess({
+    const view = await dashboardApi.updateAccess({
       lan: accessLan.value,
       tls: {
         enabled: accessTls.value,
@@ -279,11 +279,11 @@ async function saveAccess() {
   }
 }
 
-/** Restarts the console with the saved settings, then opens it at the address those settings use. */
+/** Restarts the dashboard with the saved settings, then opens it at the address those settings use. */
 async function restartNow() {
   restarting.value = true;
   try {
-    await consoleApi.restartConsole();
+    await dashboardApi.restartDashboard();
     const protocol = access.value?.pending.protocol ?? 'http';
     const port = network.value?.port;
     setTimeout(() => {

@@ -6,19 +6,19 @@ import { writePrivateFile } from './security.ts';
 import type { AccessSettings, AccessView, EffectiveAccess, TlsSettings } from './types.ts';
 
 /**
- * Network access: which address the console listens on, and whether it serves HTTPS.
+ * Network access: which address the dashboard listens on, and whether it serves HTTPS.
  *
  * The default is this PC only (127.0.0.1, plain HTTP). Devices on the network are allowed when the
  * host turns on network access in the Devices tab. HTTPS needs a certificate and its private key.
- * Environment variables override the saved settings for a headless run: CONSOLE_HOST sets the
- * address, and CONSOLE_TLS_CERT with CONSOLE_TLS_KEY turn HTTPS on.
+ * Environment variables override the saved settings for a headless run: DASHBOARD_HOST sets the
+ * address, and DASHBOARD_TLS_CERT with DASHBOARD_TLS_KEY turn HTTPS on.
  */
 export const DEFAULT_ACCESS: AccessSettings = { lan: false, tls: { enabled: false } };
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 export function defaultAccessPath(): string {
-  if (process.env.CONSOLE_ACCESS) return resolve(process.env.CONSOLE_ACCESS);
+  if (process.env.DASHBOARD_ACCESS) return resolve(process.env.DASHBOARD_ACCESS);
   return join(homedir(), '.web-dev-dashboard', 'access.json');
 }
 
@@ -38,10 +38,10 @@ export function validateTls(tls: { certFile?: string; keyFile?: string }): void 
   }
 }
 
-/** The address and protocol a console started with these settings and environment would use. */
+/** The address and protocol a dashboard started with these settings and environment would use. */
 export function resolveAccess(settings: AccessSettings, env: NodeJS.ProcessEnv): EffectiveAccess {
-  const envTlsCert = env.CONSOLE_TLS_CERT;
-  const envTlsKey = env.CONSOLE_TLS_KEY;
+  const envTlsCert = env.DASHBOARD_TLS_CERT;
+  const envTlsKey = env.DASHBOARD_TLS_KEY;
   let tls: EffectiveAccess['tls'];
   let tlsOverridden = false;
   if (envTlsCert || envTlsKey) {
@@ -51,8 +51,8 @@ export function resolveAccess(settings: AccessSettings, env: NodeJS.ProcessEnv):
     tls = { certFile: settings.tls.certFile, keyFile: settings.tls.keyFile };
   }
 
-  const hostOverridden = Boolean(env.CONSOLE_HOST);
-  const host = env.CONSOLE_HOST || (settings.lan ? '0.0.0.0' : '127.0.0.1');
+  const hostOverridden = Boolean(env.DASHBOARD_HOST);
+  const host = env.DASHBOARD_HOST || (settings.lan ? '0.0.0.0' : '127.0.0.1');
   return {
     host,
     lanEnabled: !LOOPBACK_HOSTS.has(host),
@@ -64,14 +64,14 @@ export function resolveAccess(settings: AccessSettings, env: NodeJS.ProcessEnv):
 }
 
 /**
- * Why HTTPS is only half set up, if it is. A console must not start then: serving plain HTTP instead would
+ * Why HTTPS is only half set up, if it is. A dashboard must not start then: serving plain HTTP instead would
  * send over the network what HTTPS was meant to protect.
  */
 function incompleteTls(settings: AccessSettings, env: NodeJS.ProcessEnv): string | undefined {
-  if (env.CONSOLE_TLS_CERT || env.CONSOLE_TLS_KEY) {
-    return env.CONSOLE_TLS_CERT && env.CONSOLE_TLS_KEY
+  if (env.DASHBOARD_TLS_CERT || env.DASHBOARD_TLS_KEY) {
+    return env.DASHBOARD_TLS_CERT && env.DASHBOARD_TLS_KEY
       ? undefined
-      : 'Set both CONSOLE_TLS_CERT and CONSOLE_TLS_KEY, or neither';
+      : 'Set both DASHBOARD_TLS_CERT and DASHBOARD_TLS_KEY, or neither';
   }
   if (settings.tls.enabled && !(settings.tls.certFile && settings.tls.keyFile)) {
     return 'HTTPS is on in the saved access settings, but a certificate file or private key file is missing';
@@ -97,7 +97,7 @@ function readSettings(filePath: string): AccessSettings {
   }
 }
 
-/** Reads the protocol a console started now would serve. Used by tools that link to the console. */
+/** Reads the protocol a dashboard started now would serve. Used by tools that link to the dashboard. */
 export function savedProtocol(filePath = defaultAccessPath(), env: NodeJS.ProcessEnv = process.env): 'http' | 'https' {
   return resolveAccess(readSettings(filePath), env).protocol;
 }
@@ -121,7 +121,7 @@ export class AccessController {
     return readSettings(this.filePath);
   }
 
-  /** A reason the console should refuse to start with these settings; undefined when there is none. */
+  /** A reason the dashboard should refuse to start with these settings; undefined when there is none. */
   problem(): string | undefined {
     const reason = incompleteTls(this.settings(), this.env);
     return reason && `${reason} (settings file: ${this.filePath})`;

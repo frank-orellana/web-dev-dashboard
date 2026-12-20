@@ -5,27 +5,27 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DeviceStore } from '../server/devices.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function setUp() {
-  const root = mkdtempSync(join(tmpdir(), 'console-events-'));
-  const manager = new ConsoleManager(new EnvironmentStore(root, join(root, 'environments.json')), {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-events-'));
+  const manager = new DashboardManager(new EnvironmentStore(root, join(root, 'environments.json')), {
     startHealthPolling: false,
   });
   const devices = new DeviceStore(join(root, 'devices.json'));
-  const handler = createConsoleApiHandler(manager, {
+  const handler = createDashboardApiHandler(manager, {
     devices,
     // A request marked as from the host is local; any other is a device on the network.
     getRemoteAddress: (req) => (req.headers['x-test-host'] ? '127.0.0.1' : '192.168.1.60'),
   });
   const server = http.createServer((req, res) => void handler(req, res));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/console-api`;
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dashboard-api`;
 
   const { device, rawToken } = devices.redeemPairing({ code: devices.createPairingChallenge().code });
   const res = await fetch(`${base}/events`, { headers: { Authorization: `Bearer ${rawToken}` } });
@@ -66,7 +66,7 @@ test('revoking a device ends its event stream at once', async () => {
 test('a device removed by another process gets nothing more once it is checked again', async () => {
   const { devices, device, seen, log, done } = await setUp();
   try {
-    devices.revoke(device.id); // as another console sharing the device file would
+    devices.revoke(device.id); // as another dashboard sharing the device file would
     await sleep(1100);
     log('after-revoke');
     await sleep(100);

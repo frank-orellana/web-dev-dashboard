@@ -5,7 +5,7 @@ import { recognizeCommand } from './recognize.ts';
 import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
   CustomServiceDef,
-  DevConsoleManifest,
+  DevDashboardManifest,
   EnvironmentRecord,
   GitInfo,
   ManifestScriptDoc,
@@ -15,7 +15,7 @@ import type {
   ServiceDef,
 } from './types.ts';
 
-export const MANIFEST_FILENAME = 'dev-console.json';
+export const MANIFEST_FILENAME = 'dev-dashboard.json';
 
 interface PkgJson {
   name?: string;
@@ -32,8 +32,8 @@ function readJson<T>(filePath: string): T | undefined {
   }
 }
 
-export function loadManifest(dir: string): DevConsoleManifest | undefined {
-  return readJson<DevConsoleManifest>(join(dir, MANIFEST_FILENAME));
+export function loadManifest(dir: string): DevDashboardManifest | undefined {
+  return readJson<DevDashboardManifest>(join(dir, MANIFEST_FILENAME));
 }
 
 export function detectPackageManager(dir: string): 'pnpm' | 'npm' | 'yarn' {
@@ -52,7 +52,7 @@ export function runPrefix(pm: 'pnpm' | 'npm' | 'yarn', script: string): string {
 
 /**
  * Fallback parser for projects that document commands in a markdown table (the file named by
- * `commandDocs` in dev-console.json).
+ * `commandDocs` in dev-dashboard.json).
  */
 export function parseToolsDoc(markdown: string): Map<string, string> {
   const docs = new Map<string, string>();
@@ -88,7 +88,7 @@ export function parseToolsDoc(markdown: string): Map<string, string> {
   return docs;
 }
 
-/** Generic fallback descriptions for standard Node/web project scripts when no dev-console.json entry exists. */
+/** Generic fallback descriptions for standard Node/web project scripts when no dev-dashboard.json entry exists. */
 const GENERIC_SCRIPT_DOCS: Record<string, string> = {
   dev: 'Start the local development server with hot reload.',
   start: 'Start the application.',
@@ -117,7 +117,7 @@ export function classifyScript(
   const description =
     manifestDoc?.summary ?? docMap.get(name) ?? recognizedText ?? genericDocFor(name) ?? `Runs \`${command}\`.`;
 
-  // Guesses for scripts the manifest does not document; a `category` in dev-console.json always wins.
+  // Guesses for scripts the manifest does not document; a `category` in dev-dashboard.json always wins.
   let category: ScriptCategory = manifestDoc?.category ?? 'other';
   if (!manifestDoc?.category) {
     if (/^(dev|preview|start|serve)$/.test(name)) category = 'app';
@@ -286,8 +286,8 @@ function discoverToolDirs(dir: string, pm: 'pnpm' | 'npm' | 'yarn', relDirs: str
   return found;
 }
 
-/** The developer console that is running: the package it comes from, and the port it listens on. */
-export interface SelfConsole {
+/** The dev dashboard that is running: the package it comes from, and the port it listens on. */
+export interface SelfDashboard {
   root: string;
   port: number;
   protocol?: 'http' | 'https';
@@ -299,21 +299,21 @@ export function isSameFolder(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-function consoleServiceDef(
+function dashboardServiceDef(
   env: EnvironmentRecord,
   pm: 'pnpm' | 'npm' | 'yarn',
   scripts: Record<string, string>,
   port: number,
   protocol: 'http' | 'https' = 'http',
 ): ServiceDef {
-  // The script that starts this console, when the package has one; the UI shows it as the command.
+  // The script that starts this dashboard, when the package has one; the UI shows it as the command.
   const launcher = scripts.serve ? runPrefix(pm, 'serve') : scripts.dev ? runPrefix(pm, 'dev') : '';
   return {
-    id: 'console',
-    kind: 'console',
-    name: `${env.name} (console)`,
+    id: 'dashboard',
+    kind: 'dashboard',
+    name: `${env.name} (dashboard)`,
     description:
-      'The developer console serving this page. It is already running, so restart or stop it from the header.',
+      'The dev dashboard serving this page. It is already running, so restart or stop it from the header.',
     command: launcher,
     cwd: env.path,
     url: `${protocol}://localhost:${port}`,
@@ -322,11 +322,11 @@ function consoleServiceDef(
 }
 
 /**
- * Services of one environment. When the environment is the folder the console itself comes from,
- * the console is listed as a service in place of the generic dev/start/preview servers, which would
+ * Services of one environment. When the environment is the folder the dashboard itself comes from,
+ * the dashboard is listed as a service in place of the generic dev/start/preview servers, which would
  * point at a port nothing listens on.
  */
-export function discoverServices(env: EnvironmentRecord, self?: SelfConsole): ServiceDef[] {
+export function discoverServices(env: EnvironmentRecord, self?: SelfDashboard): ServiceDef[] {
   const dir = env.path;
   if (!existsSync(dir)) return [];
 
@@ -335,10 +335,10 @@ export function discoverServices(env: EnvironmentRecord, self?: SelfConsole): Se
   const scripts = pkg?.scripts ?? {};
   const manifest = loadManifest(dir);
   const services: ServiceDef[] = [];
-  const runsThisConsole = Boolean(self && isSameFolder(dir, self.root));
+  const runsThisDashboard = Boolean(self && isSameFolder(dir, self.root));
 
-  if (self && runsThisConsole) {
-    services.push(consoleServiceDef(env, pm, scripts, self.port, self.protocol ?? 'http'));
+  if (self && runsThisDashboard) {
+    services.push(dashboardServiceDef(env, pm, scripts, self.port, self.protocol ?? 'http'));
   }
 
   if (manifest?.services?.length) {
@@ -357,7 +357,7 @@ export function discoverServices(env: EnvironmentRecord, self?: SelfConsole): Se
         cmdHints: svc.cmdHints,
       });
     }
-  } else if (!runsThisConsole) {
+  } else if (!runsThisDashboard) {
     // Generic Node / web project auto-discovery
     const appTitle = readHtmlTitle(dir);
     if (scripts.dev) {

@@ -5,10 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DeviceStore } from '../server/devices.ts';
 import { MAX_FAILURES_PER_SOURCE, MAX_FAILURES_TOTAL, PairingLimiter } from '../server/pairingLimit.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 const MINUTE = 60_000;
@@ -43,11 +43,11 @@ test('failures added up across all sources block everyone for a while', () => {
 });
 
 test('the pairing route refuses guesses after five failures and reports the wait', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-pair-limit-'));
-  const manager = new ConsoleManager(new EnvironmentStore(root, join(root, 'environments.json')), {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-pair-limit-'));
+  const manager = new DashboardManager(new EnvironmentStore(root, join(root, 'environments.json')), {
     startHealthPolling: false,
   });
-  const handler = createConsoleApiHandler(manager, {
+  const handler = createDashboardApiHandler(manager, {
     devices: new DeviceStore(join(root, 'devices.json')),
     getRemoteAddress: (req) => (req.headers['x-test-remote'] as string | undefined) ?? '192.168.1.60',
   });
@@ -59,7 +59,7 @@ test('the pairing route refuses guesses after five failures and reports the wait
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
   const pair = (code: string, remote = '192.168.1.60') =>
-    fetch(`http://127.0.0.1:${port}/console-api/devices/pair`, {
+    fetch(`http://127.0.0.1:${port}/dashboard-api/devices/pair`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-test-remote': remote },
       body: JSON.stringify({ code }),

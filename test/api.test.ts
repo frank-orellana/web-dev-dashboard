@@ -5,13 +5,13 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
-import type { ConsoleStateSnapshot } from '../server/types.ts';
+import type { DashboardStateSnapshot } from '../server/types.ts';
 
-test('console HTTP API serves state, registers environments, and runs scripts', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-api-'));
+test('dashboard HTTP API serves state, registers environments, and runs scripts', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-api-'));
   const primaryDir = join(root, 'primary');
   const otherDir = join(root, 'other');
   const configFile = join(root, 'environments.json');
@@ -29,8 +29,8 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
   writeFileSync(join(otherDir, 'package.json'), JSON.stringify({ name: 'second-repo' }));
 
   const store = new EnvironmentStore(primaryDir, configFile);
-  const manager = new ConsoleManager(store, { startHealthPolling: false });
-  const handler = createConsoleApiHandler(manager);
+  const manager = new DashboardManager(store, { startHealthPolling: false });
+  const handler = createDashboardApiHandler(manager);
   const server = http.createServer((req, res) => {
     void handler(req, res).then((handled) => {
       if (!handled) {
@@ -42,13 +42,13 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
-  const base = `http://127.0.0.1:${port}/console-api`;
+  const base = `http://127.0.0.1:${port}/dashboard-api`;
 
   try {
     // GET /state
     const stateRes = await fetch(`${base}/state`);
     assert.equal(stateRes.status, 200);
-    const state = (await stateRes.json()) as ConsoleStateSnapshot;
+    const state = (await stateRes.json()) as DashboardStateSnapshot;
     assert.equal(state.environments.length, 1);
     assert.equal(state.environments[0].name, 'demo-repo');
 
@@ -59,7 +59,7 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
       body: JSON.stringify({ path: otherDir, name: 'Second' }),
     });
     assert.equal(addRes.status, 201);
-    const addBody = (await addRes.json()) as { environment: { id: string }; state: ConsoleStateSnapshot };
+    const addBody = (await addRes.json()) as { environment: { id: string }; state: DashboardStateSnapshot };
     assert.equal(addBody.state.environments.length, 2);
 
     // POST /scripts/primary/hello/run
@@ -75,7 +75,7 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
     let finalStatus: string | undefined;
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
-      const s = (await (await fetch(`${base}/state`)).json()) as ConsoleStateSnapshot;
+      const s = (await (await fetch(`${base}/state`)).json()) as DashboardStateSnapshot;
       const hello = s.environments[0]?.scripts.find((sc) => sc.name === 'hello');
       finalStatus = hello?.runState?.status;
       if (finalStatus && finalStatus !== 'running') break;
@@ -92,10 +92,10 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
       method: 'DELETE',
     });
     assert.equal(delRes.status, 200);
-    const delBody = (await delRes.json()) as { state: ConsoleStateSnapshot };
+    const delBody = (await delRes.json()) as { state: DashboardStateSnapshot };
     assert.equal(delBody.state.environments.length, 1);
 
-    // GET /console-api index & /health & /services?path=...
+    // GET /dashboard-api index & /health & /services?path=...
     const idxRes = await fetch(`${base}`);
     assert.equal(idxRes.status, 200);
     const idxBody = (await idxRes.json()) as { ok: boolean; endpoints: string[] };
@@ -132,7 +132,7 @@ test('console HTTP API serves state, registers environments, and runs scripts', 
 });
 
 test('agent API ensure, wait-for-ready, single service status, and stop work end-to-end', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-ensure-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-ensure-'));
   const appDir = join(root, 'app');
   mkdirSync(appDir, { recursive: true });
 
@@ -154,7 +154,7 @@ setTimeout(() => { s.close(); process.exit(0); }, 8000).unref();
   );
   writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'tiny-app', scripts: {} }));
   writeFileSync(
-    join(appDir, 'dev-console.json'),
+    join(appDir, 'dev-dashboard.json'),
     JSON.stringify({
       services: [
         {
@@ -171,14 +171,14 @@ setTimeout(() => { s.close(); process.exit(0); }, 8000).unref();
   );
 
   const store = new EnvironmentStore(appDir, join(root, 'environments.json'));
-  const manager = new ConsoleManager(store, { startHealthPolling: false });
-  const handler = createConsoleApiHandler(manager);
+  const manager = new DashboardManager(store, { startHealthPolling: false });
+  const handler = createDashboardApiHandler(manager);
   const server = http.createServer((req, res) => {
     void handler(req, res);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
-  const base = `http://127.0.0.1:${port}/console-api`;
+  const base = `http://127.0.0.1:${port}/dashboard-api`;
 
   try {
     // 1. Ensure starts the server and waits until healthy
@@ -224,18 +224,18 @@ setTimeout(() => { s.close(); process.exit(0); }, 8000).unref();
   }
 });
 
-test('console HTTP API rejects malformed/non-object/oversized bodies and coalesces refreshHealth', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-body-'));
+test('dashboard HTTP API rejects malformed/non-object/oversized bodies and coalesces refreshHealth', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-body-'));
   const appDir = join(root, 'app');
   mkdirSync(appDir, { recursive: true });
   writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'tiny-app', scripts: {} }));
   const store = new EnvironmentStore(appDir, join(root, 'environments.json'));
-  const manager = new ConsoleManager(store, { startHealthPolling: false });
-  const handler = createConsoleApiHandler(manager);
+  const manager = new DashboardManager(store, { startHealthPolling: false });
+  const handler = createDashboardApiHandler(manager);
   const server = http.createServer((req, res) => { void handler(req, res); });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
-  const base = `http://127.0.0.1:${port}/console-api`;
+  const base = `http://127.0.0.1:${port}/dashboard-api`;
 
   try {
     for (const payload of ['{bad', '[]', JSON.stringify({ pad: 'x'.repeat(520_000) })]) {

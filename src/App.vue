@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import type {
-  ConsoleStateSnapshot,
+  DashboardStateSnapshot,
   CustomServiceDef,
   EnvironmentSnapshot,
   LogEntry,
   ServiceSnapshot,
 } from '../server/types.ts';
-import { consoleApi } from './api.ts';
+import { dashboardApi } from './api.ts';
 import CommandsView from './components/CommandsView.vue';
 import DevicesView from './components/DevicesView.vue';
 import EnvironmentsView from './components/EnvironmentsView.vue';
@@ -18,8 +18,8 @@ import { i18n, t } from './i18n/index.ts';
 
 type Tab = 'apps' | 'commands' | 'environments' | 'devices';
 
-const state = ref<ConsoleStateSnapshot | null>(null);
-/** Only the computer that runs the console may restart or stop it, or change folders. */
+const state = ref<DashboardStateSnapshot | null>(null);
+/** Only the computer that runs the dashboard may restart or stop it, or change folders. */
 const isHost = computed(() => state.value?.network?.isLocalClient ?? false);
 const activeEnvId = ref('primary');
 const tab = ref<Tab>('apps');
@@ -27,8 +27,8 @@ const connected = ref(false);
 const authChecked = ref(false);
 const authenticated = ref(true);
 const pairTokenFromUrl = ref<string | undefined>(undefined);
-const restartingConsole = ref(false);
-const stoppingConsole = ref(false);
+const restartingDashboard = ref(false);
+const stoppingDashboard = ref(false);
 const errorBanner = ref('');
 const okBanner = ref('');
 const busyKeys = ref(new Set<string>());
@@ -47,7 +47,7 @@ const activeEnv = computed<EnvironmentSnapshot | undefined>(() => {
 
 const primaryServices = computed(() =>
   (activeEnv.value?.services ?? []).filter(
-    (s) => s.kind === 'dev' || s.kind === 'preview' || s.kind === 'api' || s.kind === 'console',
+    (s) => s.kind === 'dev' || s.kind === 'preview' || s.kind === 'api' || s.kind === 'dashboard',
   ),
 );
 const toolServices = computed(() =>
@@ -96,7 +96,7 @@ async function openLogs(logKey: string, title: string) {
   openLogKey.value = logKey;
   openLogTitle.value = title;
   try {
-    const res = await consoleApi.getLogs(logKey);
+    const res = await dashboardApi.getLogs(logKey);
     logEntries.value = res.entries;
   } catch (err) {
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
@@ -105,7 +105,7 @@ async function openLogs(logKey: string, title: string) {
 
 async function clearOpenLogs() {
   if (!openLogKey.value) return;
-  await consoleApi.clearLogs(openLogKey.value);
+  await dashboardApi.clearLogs(openLogKey.value);
   logEntries.value = [];
 }
 
@@ -118,7 +118,7 @@ async function runServiceAction(
   const k = service.status.logKey;
   busyKeys.value = new Set(busyKeys.value).add(k);
   try {
-    const res = await consoleApi.serviceAction(env.id, service.id, action);
+    const res = await dashboardApi.serviceAction(env.id, service.id, action);
     state.value = res.state;
     if (action === 'start' || action === 'restart') {
       void openLogs(k, service.name);
@@ -164,7 +164,7 @@ async function startAndOpen(service: ServiceSnapshot) {
     const deadline = Date.now() + 25_000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 900));
-      const snap = await consoleApi.refreshHealth();
+      const snap = await dashboardApi.refreshHealth();
       state.value = snap;
       const updated = snap.environments
         .find((e) => e.id === env.id)
@@ -191,7 +191,7 @@ async function handleRunScript(scriptName: string, args: string) {
   const env = activeEnv.value;
   if (!env) return;
   try {
-    const res = await consoleApi.runScript(env.id, scriptName, args);
+    const res = await dashboardApi.runScript(env.id, scriptName, args);
     state.value = res.state;
     await openLogs(res.runState.logKey, scriptName);
   } catch (err) {
@@ -203,7 +203,7 @@ async function handleStopScript(scriptName: string) {
   const env = activeEnv.value;
   if (!env) return;
   try {
-    const res = await consoleApi.stopScript(env.id, scriptName);
+    const res = await dashboardApi.stopScript(env.id, scriptName);
     state.value = res.state;
   } catch (err) {
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
@@ -216,7 +216,7 @@ async function handleAddEnv(payload: {
   customServices?: CustomServiceDef[];
 }) {
   try {
-    const res = await consoleApi.addEnvironment(payload);
+    const res = await dashboardApi.addEnvironment(payload);
     state.value = res.state;
     const added = res.state.environments[res.state.environments.length - 1];
     if (added) {
@@ -229,7 +229,7 @@ async function handleAddEnv(payload: {
 
 async function handleRemoveEnv(envId: string) {
   try {
-    const res = await consoleApi.removeEnvironment(envId);
+    const res = await dashboardApi.removeEnvironment(envId);
     state.value = res.state;
     if (activeEnvId.value === envId) activeEnvId.value = 'primary';
   } catch (err) {
@@ -239,22 +239,22 @@ async function handleRemoveEnv(envId: string) {
 
 async function refreshHealth() {
   try {
-    state.value = await consoleApi.refreshHealth();
+    state.value = await dashboardApi.refreshHealth();
   } catch (err) {
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
   }
 }
 
-async function restartConsole() {
+async function restartDashboard() {
   if (!window.confirm(t.header.confirmRestart)) return;
-  restartingConsole.value = true;
+  restartingDashboard.value = true;
   connected.value = false;
   unsubscribe?.();
   unsubscribe = undefined;
   try {
-    await consoleApi.restartConsole();
+    await dashboardApi.restartDashboard();
   } catch (err) {
-    restartingConsole.value = false;
+    restartingDashboard.value = false;
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
     startStream();
     return;
@@ -264,29 +264,29 @@ async function restartConsole() {
   await new Promise((r) => setTimeout(r, 900));
   while (Date.now() < deadline) {
     try {
-      state.value = await consoleApi.getState();
-      restartingConsole.value = false;
+      state.value = await dashboardApi.getState();
+      restartingDashboard.value = false;
       startStream();
       return;
     } catch {
       await new Promise((r) => setTimeout(r, 600));
     }
   }
-  restartingConsole.value = false;
+  restartingDashboard.value = false;
   setNotice('bad', t.errors.loadFailed);
 }
 
-async function stopConsole() {
+async function stopDashboard() {
   if (!window.confirm(t.header.confirmStop)) return;
-  stoppingConsole.value = true;
+  stoppingDashboard.value = true;
   connected.value = false;
   unsubscribe?.();
   unsubscribe = undefined;
   try {
-    await consoleApi.stopConsole();
-    setNotice('ok', t.header.stoppedConsole);
+    await dashboardApi.stopDashboard();
+    setNotice('ok', t.header.stoppedDashboard);
   } catch (err) {
-    stoppingConsole.value = false;
+    stoppingDashboard.value = false;
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
     startStream();
   }
@@ -300,7 +300,7 @@ function toggleLang() {
 
 function startStream() {
   unsubscribe?.();
-  unsubscribe = consoleApi.subscribe({
+  unsubscribe = dashboardApi.subscribe({
     onState: (next) => {
       state.value = next;
     },
@@ -324,7 +324,7 @@ async function initAuthenticatedSession() {
     pairTokenFromUrl.value = undefined;
   }
   try {
-    state.value = await consoleApi.getState();
+    state.value = await dashboardApi.getState();
   } catch {
     setNotice('bad', t.errors.loadFailed);
   }
@@ -337,7 +337,7 @@ onMounted(async () => {
   if (token) pairTokenFromUrl.value = token;
 
   try {
-    const status = await consoleApi.getAuthStatus();
+    const status = await dashboardApi.getAuthStatus();
     authenticated.value = status.authenticated;
     authChecked.value = true;
     if (status.authenticated) {
@@ -441,22 +441,22 @@ onUnmounted(() => {
             v-if="isHost"
             class="sm"
             type="button"
-            :title="t.tips.restartConsole"
-            :disabled="restartingConsole || stoppingConsole"
-            @click="restartConsole"
+            :title="t.tips.restartDashboard"
+            :disabled="restartingDashboard || stoppingDashboard"
+            @click="restartDashboard"
           >
-            {{ restartingConsole ? t.header.restartingConsole : t.header.restartConsole }}
+            {{ restartingDashboard ? t.header.restartingDashboard : t.header.restartDashboard }}
           </button>
 
           <button
             v-if="isHost"
             class="sm danger"
             type="button"
-            :title="t.tips.stopConsole"
-            :disabled="restartingConsole || stoppingConsole"
-            @click="stopConsole"
+            :title="t.tips.stopDashboard"
+            :disabled="restartingDashboard || stoppingDashboard"
+            @click="stopDashboard"
           >
-            {{ stoppingConsole ? t.header.stoppingConsole : t.header.stopConsole }}
+            {{ stoppingDashboard ? t.header.stoppingDashboard : t.header.stopDashboard }}
           </button>
 
           <span

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "dev-console.schema.json",
-  "title": "Developer Console Manifest",
-  "description": "Project-level documentation for services, tool directories, and package.json scripts shown in the Developer Console.",
+  "$id": "dev-dashboard.schema.json",
+  "title": "Dev Dashboard Manifest",
+  "description": "Project-level documentation for services, tool directories, and package.json scripts shown in the Dev Dashboard.",
   "type": "object",
   "additionalProperties": false,
   "properties": {

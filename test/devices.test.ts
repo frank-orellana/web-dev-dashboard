@@ -5,10 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createConsoleApiHandler } from '../server/api.ts';
+import { createDashboardApiHandler } from '../server/api.ts';
 import { DEVICE_COOKIE_NAME, DeviceStore, isLocalAddress, parseCookie } from '../server/devices.ts';
 import { allowDevice } from '../server/guard.ts';
-import { ConsoleManager } from '../server/processManager.ts';
+import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 test('isLocalAddress distinguishes loopback from LAN addresses', () => {
@@ -21,7 +21,7 @@ test('isLocalAddress distinguishes loopback from LAN addresses', () => {
 });
 
 test('DeviceStore pairs once, hashes tokens on disk, verifies, and revokes', () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-dev-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-dev-'));
   const filePath = join(root, 'devices.json');
 
   try {
@@ -58,18 +58,18 @@ test('DeviceStore pairs once, hashes tokens on disk, verifies, and revokes', () 
 });
 
 test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and supports restart', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-lan-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-lan-'));
   const primaryDir = join(root, 'primary');
   mkdirSync(primaryDir, { recursive: true });
   writeFileSync(join(primaryDir, 'package.json'), JSON.stringify({ name: 'lan-demo' }));
 
   const envStore = new EnvironmentStore(primaryDir, join(root, 'environments.json'));
   const deviceStore = new DeviceStore(join(root, 'devices.json'));
-  const manager = new ConsoleManager(envStore, { startHealthPolling: false });
+  const manager = new DashboardManager(envStore, { startHealthPolling: false });
 
   let restarted = false;
   let stopped = false;
-  const handler = createConsoleApiHandler(manager, {
+  const handler = createDashboardApiHandler(manager, {
     devices: deviceStore,
     onRestart: () => {
       restarted = true;
@@ -87,7 +87,7 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
-  const base = `http://127.0.0.1:${port}/console-api`;
+  const base = `http://127.0.0.1:${port}/dashboard-api`;
 
   try {
     // 1. Untrusted LAN phone is blocked from /state
@@ -157,10 +157,10 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
     });
     assert.equal(afterRevoke.status, 401);
 
-    // 6. Restart and stop console endpoints trigger callbacks
-    const restartRes = await fetch(`${base}/console/restart`, { method: 'POST' });
+    // 6. Restart and stop dashboard endpoints trigger callbacks
+    const restartRes = await fetch(`${base}/dashboard/restart`, { method: 'POST' });
     assert.equal(restartRes.status, 200);
-    const stopRes = await fetch(`${base}/console/stop`, { method: 'POST' });
+    const stopRes = await fetch(`${base}/dashboard/stop`, { method: 'POST' });
     assert.equal(stopRes.status, 200);
     await new Promise((r) => setTimeout(r, 220));
     assert.equal(restarted, true);
@@ -175,7 +175,7 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
 test('parseCookie and allowDevice handle malformed Cookie and Host headers without throwing', () => {
   assert.equal(parseCookie(`${DEVICE_COOKIE_NAME}=%E0%A4%A`, DEVICE_COOKIE_NAME), undefined);
 
-  const root = mkdtempSync(join(tmpdir(), 'console-guard-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-guard-'));
   try {
     const store = new DeviceStore(join(root, 'devices.json'));
     const mockRes = () => {

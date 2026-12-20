@@ -69,11 +69,11 @@ test('classifyScript marks ship/bootstrap/dev as non-runnable and check as runna
   assert.equal(dev.reason, 'longRunningServer');
 });
 
-test('discoverScripts reads only the commandDocs file that dev-console.json names', () => {
+test('discoverScripts reads only the commandDocs file that dev-dashboard.json names', () => {
   const docs = '| I want to | Run |\n|---|---|\n| Rebuild the models | `pnpm models` |\n';
   const withDocs = makeProject({
     'package.json': JSON.stringify({ name: 'docs-app', scripts: { models: 'node build.mjs' } }),
-    'dev-console.json': JSON.stringify({ commandDocs: 'docs/COMMANDS.md' }),
+    'dev-dashboard.json': JSON.stringify({ commandDocs: 'docs/COMMANDS.md' }),
     'docs/COMMANDS.md': docs,
   });
   try {
@@ -96,10 +96,10 @@ test('discoverScripts reads only the commandDocs file that dev-console.json name
   }
 });
 
-test('discoverServices lists tool apps only from the toolsDirs named in dev-console.json', () => {
+test('discoverServices lists tool apps only from the toolsDirs named in dev-dashboard.json', () => {
   const project = makeProject({
     'package.json': JSON.stringify({ name: 'my-app', scripts: { dev: 'vite' } }),
-    'dev-console.json': JSON.stringify({ toolsDirs: ['tools'] }),
+    'dev-dashboard.json': JSON.stringify({ toolsDirs: ['tools'] }),
     'tools/alpha/package.json': JSON.stringify({ name: 'alpha-tool', scripts: { dev: 'vite' } }),
     'tools/alpha/vite.config.ts': 'export default { server: { port: 5181 } };',
     'tools/alpha/index.html': '<title>Alpha tool</title>',
@@ -123,10 +123,10 @@ test('discoverServices lists tool apps only from the toolsDirs named in dev-cons
   }
 });
 
-test('discoverServices uses the services in dev-console.json as given', () => {
+test('discoverServices uses the services in dev-dashboard.json as given', () => {
   const project = makeProject({
     'package.json': JSON.stringify({ name: 'my-app', scripts: { dev: 'vite' } }),
-    'dev-console.json': JSON.stringify({
+    'dev-dashboard.json': JSON.stringify({
       services: [{ id: 'api', name: 'API', description: 'Local API', command: 'node api.js', port: 8787 }],
     }),
   });
@@ -140,7 +140,7 @@ test('discoverServices uses the services in dev-console.json as given', () => {
   }
 });
 
-test('loadManifest returns undefined for a project without dev-console.json', () => {
+test('loadManifest returns undefined for a project without dev-dashboard.json', () => {
   const project = makeProject({ 'package.json': '{}' });
   try {
     assert.equal(loadManifest(project.dir), undefined);

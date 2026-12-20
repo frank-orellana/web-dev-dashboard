@@ -6,7 +6,7 @@ import test from 'node:test';
 import { EnvironmentStore } from '../server/store.ts';
 
 test('EnvironmentStore lists primary and persists registered environments', () => {
-  const root = mkdtempSync(join(tmpdir(), 'console-store-'));
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-store-'));
   const primaryDir = join(root, 'primary');
   const otherDir = join(root, 'other-app');
   const configFile = join(root, 'config', 'environments.json');

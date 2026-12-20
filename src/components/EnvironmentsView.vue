@@ -6,7 +6,7 @@ import { t } from '../i18n/index.ts';
 defineProps<{
   environments: EnvironmentSnapshot[];
   activeEnvId: string;
-  /** Only the computer that runs the console can add or remove folders. */
+  /** Only the computer that runs the dashboard can add or remove folders. */
   canManage?: boolean;
 }>();
 

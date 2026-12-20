@@ -1,6 +1,6 @@
 import type {
   AccessView,
-  ConsoleStateSnapshot,
+  DashboardStateSnapshot,
   CustomServiceDef,
   DeviceSettings,
   LogEntry,
@@ -12,7 +12,7 @@ import type {
 } from '../server/types.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/console-api${path}`, {
+  const res = await fetch(`/dashboard-api${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -26,7 +26,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-export const consoleApi = {
+export const dashboardApi = {
   getAuthStatus(): Promise<{
     authenticated: boolean;
     isLocal: boolean;
@@ -110,27 +110,27 @@ export const consoleApi = {
     });
   },
 
-  restartConsole(): Promise<{ restarting: boolean }> {
-    return request('/console/restart', { method: 'POST' });
+  restartDashboard(): Promise<{ restarting: boolean }> {
+    return request('/dashboard/restart', { method: 'POST' });
   },
 
-  stopConsole(): Promise<{ stopping: boolean }> {
-    return request('/console/stop', { method: 'POST' });
+  stopDashboard(): Promise<{ stopping: boolean }> {
+    return request('/dashboard/stop', { method: 'POST' });
   },
 
-  getState(): Promise<ConsoleStateSnapshot> {
-    return request<ConsoleStateSnapshot>('/state');
+  getState(): Promise<DashboardStateSnapshot> {
+    return request<DashboardStateSnapshot>('/state');
   },
 
-  refreshHealth(): Promise<ConsoleStateSnapshot> {
-    return request<ConsoleStateSnapshot>('/health/refresh', { method: 'POST' });
+  refreshHealth(): Promise<DashboardStateSnapshot> {
+    return request<DashboardStateSnapshot>('/health/refresh', { method: 'POST' });
   },
 
   serviceAction(
     envId: string,
     serviceId: string,
     action: 'start' | 'stop' | 'restart',
-  ): Promise<{ status: ServiceStatus; state: ConsoleStateSnapshot }> {
+  ): Promise<{ status: ServiceStatus; state: DashboardStateSnapshot }> {
     return request(
       `/services/${encodeURIComponent(envId)}/${encodeURIComponent(serviceId)}/${action}`,
       { method: 'POST' },
@@ -141,7 +141,7 @@ export const consoleApi = {
     envId: string,
     scriptName: string,
     args?: string,
-  ): Promise<{ runState: ScriptRunState; state: ConsoleStateSnapshot }> {
+  ): Promise<{ runState: ScriptRunState; state: DashboardStateSnapshot }> {
     return request(
       `/scripts/${encodeURIComponent(envId)}/${encodeURIComponent(scriptName)}/run`,
       { method: 'POST', body: JSON.stringify({ args }) },
@@ -151,7 +151,7 @@ export const consoleApi = {
   stopScript(
     envId: string,
     scriptName: string,
-  ): Promise<{ runState?: ScriptRunState; state: ConsoleStateSnapshot }> {
+  ): Promise<{ runState?: ScriptRunState; state: DashboardStateSnapshot }> {
     return request(
       `/scripts/${encodeURIComponent(envId)}/${encodeURIComponent(scriptName)}/stop`,
       { method: 'POST' },
@@ -162,14 +162,14 @@ export const consoleApi = {
     name?: string;
     path: string;
     customServices?: CustomServiceDef[];
-  }): Promise<{ state: ConsoleStateSnapshot }> {
+  }): Promise<{ state: DashboardStateSnapshot }> {
     return request('/environments', {
       method: 'POST',
       body: JSON.stringify(input),
     });
   },
 
-  removeEnvironment(envId: string): Promise<{ state: ConsoleStateSnapshot }> {
+  removeEnvironment(envId: string): Promise<{ state: DashboardStateSnapshot }> {
     return request(`/environments/${encodeURIComponent(envId)}`, {
       method: 'DELETE',
     });
@@ -184,17 +184,17 @@ export const consoleApi = {
   },
 
   subscribe(handlers: {
-    onState: (state: ConsoleStateSnapshot) => void;
+    onState: (state: DashboardStateSnapshot) => void;
     onLog: (key: string, entry: LogEntry) => void;
     onConnectionChange?: (connected: boolean) => void;
   }): () => void {
-    const es = new EventSource('/console-api/events');
+    const es = new EventSource('/dashboard-api/events');
     es.onopen = () => handlers.onConnectionChange?.(true);
     es.onerror = () => handlers.onConnectionChange?.(false);
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data) as
-          | { type: 'state'; state: ConsoleStateSnapshot }
+          | { type: 'state'; state: DashboardStateSnapshot }
           | { type: 'log'; key: string; entry: LogEntry };
         if (msg.type === 'state') handlers.onState(msg.state);
         else if (msg.type === 'log') handlers.onLog(msg.key, msg.entry);

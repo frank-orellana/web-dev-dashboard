@@ -38,7 +38,7 @@ test('a chain is described step by step, and the first step names the tool', () 
   );
 });
 
-test('publishing and pushing are recognized so the console never runs them', () => {
+test('publishing and pushing are recognized so the dashboard never runs them', () => {
   const push = recognizeCommand('git push origin main');
   assert.equal(push?.skip, 'gitPush');
   assert.equal(push?.category, 'release');

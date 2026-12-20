@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { consoleApi } from '../api.ts';
+import { dashboardApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
 
 const props = defineProps<{
@@ -20,7 +20,7 @@ async function redeem(payload: { code?: string; token?: string; name?: string })
   submitting.value = true;
   error.value = '';
   try {
-    await consoleApi.pairDevice(payload);
+    await dashboardApi.pairDevice(payload);
     emit('paired');
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err);
