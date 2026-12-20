@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { refuseCrossSite } from './requestGuard.ts';
 import {
   cookieMaxAgeSeconds,
   DEVICE_COOKIE_NAME,
@@ -128,6 +129,12 @@ export function createConsoleApiHandler(manager: ConsoleManager, options: Consol
   return async function handleConsoleApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const rawUrl = req.url ?? '/';
     if (!rawUrl.startsWith('/console-api')) return false;
+
+    const refusal = refuseCrossSite(req);
+    if (refusal) {
+      sendJson(res, refusal.status, { error: refusal.error, message: refusal.message });
+      return true;
+    }
 
     const url = new URL(rawUrl, 'http://127.0.0.1');
     const path = url.pathname.replace(/^\/console-api/, '') || '/';
