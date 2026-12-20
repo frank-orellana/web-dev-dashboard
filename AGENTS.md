@@ -20,6 +20,9 @@ and how to use it; this file says how to change it.
 - `test/`: `node:test` files, one per module.
 - `API.md`: HTTP API reference. `dev-console.schema.json`: the `dev-console.json` schema.
 - `dist/`: built UI. Git-ignored; `pnpm serve` serves it.
+- `lib/`: compiled server for the published package. Git-ignored; `pnpm build:lib` writes it. `bin` and
+  the `web-dev-dashboard/guard` export point here, because Node does not strip TypeScript under
+  `node_modules`. `prepack` builds `lib/` and `dist/` before `npm pack` or `npm publish`.
 
 ## Commands
 
@@ -30,6 +33,7 @@ pnpm serve          # standalone console on CONSOLE_PORT (default 5190)
 pnpm test           # unit tests; no project needed
 pnpm build          # type check only (vue-tsc and tsc), does not bundle
 pnpm build:app      # rebuilds dist/; needed before `pnpm serve` shows UI changes
+pnpm build:lib      # compiles server/ to lib/ for the published package
 ```
 
 If `pnpm add` crashes with an out-of-memory error on Windows, run the version pinned in
@@ -76,6 +80,9 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
 1. `pnpm test`
 2. `pnpm build`
 3. `pnpm build:app` if anything under `src/` changed.
+   If you changed `package.json`, `bin`, `exports` or the server's files, also run `npm pack` and
+   install the tarball in an empty folder. Run its `web-dev-dashboard` bin there: the source tree
+   alone does not show whether the published package works.
 4. For server behavior, run `pnpm serve` on a spare port and query `/console-api/services` or
    `/console-api/state`.
 
