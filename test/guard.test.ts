@@ -33,3 +33,24 @@ test('this PC and paired devices get in; others are sent to the console to pair'
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a page on another host cannot use the access of a browser; pages on the same host can', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'guard-origin-'));
+  try {
+    const store = new DeviceStore(join(dir, 'devices.json'));
+    const { rawToken } = store.redeemPairing({ code: store.createPairingChallenge().code });
+    const local = (origin: string, host = 'localhost:8790') => ask(store, '127.0.0.1', { host, origin });
+
+    assert.deepEqual(local('https://evil.example'), { ok: false, status: 403, location: '' });
+    assert.equal(local('null').status, 403);
+    assert.equal(local('http://localhost:5173').ok, true);
+    assert.equal(local('http://127.0.0.1:5173').ok, true);
+    assert.equal(local('http://localhost:5173', '[::1]:8790').ok, true);
+
+    const phone = { cookie: `${DEVICE_COOKIE_NAME}=${rawToken}` };
+    assert.equal(ask(store, '192.168.1.9', { ...phone, origin: 'http://192.168.1.5:5173' }).ok, true);
+    assert.equal(ask(store, '192.168.1.9', { ...phone, origin: 'https://evil.example' }).status, 403);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
