@@ -1,25 +1,77 @@
 # web-dev-dashboard
 
-A local developer dashboard. It starts and watches a project's dev, preview and tool servers, shows
-their health and logs, runs the project's documented `package.json` scripts, pairs LAN devices, and
-lists other local checkouts of the same project.
+A dashboard that runs on your PC and shows everything a project starts while you work on it: its
+dev and preview servers, its package.json scripts, and the other copies of the project on disk.
+Phones and tablets on the same Wi-Fi can open it once they are paired.
 
-It is configured per project by a `dev-console.json` file in the project's root. Nothing about a
-particular project is built in.
+## What you get
 
-## Use it on a project
+- **Apps & Health:** start, stop, restart and open the project's servers. It checks that they
+  respond, and it notices servers you started yourself in another terminal.
+- **Commands:** the package.json scripts, each with a description taken from the command it runs
+  (see [Commands](#commands)). Scripts that finish run here with live output. Servers and scripts
+  that publish or ask questions are left to Apps & Health or your terminal.
+- **Environments:** the project folder plus any other checkout or worktree you register, so you can
+  see which copy is running.
+- **Devices:** pair a phone or tablet with a QR code or a six-digit code, and revoke it later.
+
+## Run it
+
+Node.js 22.18 or newer is needed, because the server runs its TypeScript directly.
 
 ```sh
-pnpm add -D web-dev-dashboard      # or link it while developing it
-pnpm exec web-dev-dashboard        # from the project's root; open http://localhost:5190
+pnpm exec web-dev-dashboard     # from the project's folder, then open http://localhost:5190
 ```
 
-The workspace is the folder you start it from, or `CONSOLE_ROOT` when set. The UI is served from
-the package's `dist/`, so run `pnpm build:app` in the package after changing the UI.
+The dashboard manages the folder you start it from, or the folder named by `CONSOLE_ROOT`. The
+browser UI is built into `dist/`, so run `pnpm build:app` in the dashboard's own folder after you
+change the UI.
 
-## Configure it: dev-console.json
+If the folder is the dashboard's own folder (for example `pnpm serve` or `pnpm dev` in this
+repository), the dashboard lists itself as a service. It shows as running, with an Open button,
+because it is the process serving the page. Restart or stop it from the header.
 
-`dev-console.json` (checked against `dev-console.schema.json`, exported by the package):
+## Pair a phone or tablet
+
+Pairing lets a device control the dashboard. Localhost is always trusted; every other device must
+be paired once.
+
+1. On the PC, open **Devices** and choose **Generate Pairing Code**.
+2. Scan the QR code with the phone's camera. The phone opens the dashboard and pairs itself.
+   Or open the LAN address on the phone and type the six-digit code.
+
+A code or QR code works once and expires after five minutes. If the PC has more than one LAN
+address (Wi-Fi, a virtual adapter, a VPN), pick the one the phone can reach from the **Address in
+the QR code** list. Revoke a device on the same tab when you no longer trust it.
+
+## Commands
+
+The dashboard reads each script's command and recognizes the program it runs, so most scripts need
+no documentation. Some examples:
+
+| Script | What the dashboard shows |
+|---|---|
+| `"dev": "vite"` | Starts the Vite dev server with hot reload. A server, so it runs from Apps & Health. |
+| `"build": "vite build"` | Builds the app for production with Vite. Runs here. |
+| `"check": "vue-tsc --noEmit"` | Type-checks Vue and TypeScript sources. Runs here. |
+| `"serve": "node server/standalone.ts"` | Runs the server in `server/standalone.ts`. A server, so it is not run here. |
+| `"release": "npm publish"` | Publishes the package. Left to your terminal. |
+| `"migrate": "prisma migrate dev"` | Asks questions in the terminal. Left to your terminal. |
+
+Wrappers such as `cross-env`, `npx` and `pnpm exec` are looked through, and a `&&` chain is
+described one step after another. Recognized programs include dev servers and bundlers (Vite, Next,
+Nuxt, Astro, Angular, webpack, esbuild, tsup, Rollup), type checkers and linters (tsc, vue-tsc,
+ESLint, Prettier, Biome), test runners (Vitest, Jest, Playwright, Cypress, `node --test`), Tailwind
+and Sass, Prisma, and deploy tools. A script that runs something unknown keeps a generic
+description.
+
+Recognition only fills in what is missing. A description, category or runnable setting in
+`dev-console.json` always wins.
+
+## Configure a project: dev-console.json
+
+Add a `dev-console.json` file to the project's root to change what the dashboard shows. It is
+checked against `dev-console.schema.json`, which the package exports.
 
 | Key | Meaning |
 |---|---|
@@ -27,6 +79,27 @@ the package's `dist/`, so run `pnpm build:app` in the package after changing the
 | `toolsDirs` | Folders (relative to the project) whose sub-folders with a `dev` script are listed as tool apps. Nothing is scanned unless named here. |
 | `commandDocs` | A markdown file whose tables pair a purpose with a run command, used to describe scripts the `scripts` key does not cover. |
 | `scripts` | Documentation for each `package.json` script: `summary`, `details`, `category`, `runnable`, `reason`, `params`, `examples`. |
+
+## Protect your own tools with the pairing
+
+A tool you run yourself, such as a dev server opened from a phone or a small API, may listen on the
+whole network. Anyone on that network can then reach it. The `guard` helper lets such a tool accept
+only this PC and the devices paired in the dashboard:
+
+```ts
+import http from 'node:http';
+import { allowDevice } from 'web-dev-dashboard/guard';
+
+const server = http.createServer((req, res) => {
+  if (!allowDevice(req, res)) return;   // a browser is sent to the pairing page; anything else gets 401
+  // ...
+});
+```
+
+`allowDevice` returns `true` for requests it lets through. For the others it answers and returns
+`false`, so the tool only has to stop there. The check reads the same device list as the dashboard,
+so the tool must see the same `CONSOLE_DEVICES` file, and `CONSOLE_PORT` must match the dashboard's
+port when that is not the default.
 
 ## Environment variables
 
@@ -36,20 +109,7 @@ the package's `dist/`, so run `pnpm build:app` in the package after changing the
 | `CONSOLE_HOST` | `0.0.0.0` | Address the standalone server listens on. |
 | `CONSOLE_ROOT` | the working folder | The project the dashboard manages. |
 | `CONSOLE_ENVIRONMENTS` | `~/.web-dev-dashboard/environments.json` | Registered checkouts. |
-| `CONSOLE_DEVICES` | `~/.web-dev-dashboard/devices.json` | Paired LAN devices. |
-
-## Let your own tools use the pairing
-
-A tool that other devices on the LAN may open can allow only this PC and paired devices:
-
-```ts
-import { allowDevice } from 'web-dev-dashboard/guard';
-
-const server = http.createServer((req, res) => {
-  if (!allowDevice(req, res)) return;   // answers 302 to the pairing page, or 401
-  // ...
-});
-```
+| `CONSOLE_DEVICES` | `~/.web-dev-dashboard/devices.json` | Paired devices. |
 
 ## Develop it
 

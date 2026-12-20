@@ -14,7 +14,7 @@ Before starting a dev server, preview server, local API, or tool app yourself:
 ## Authentication
 
 - **Localhost (`127.0.0.1`, `::1`):** always authorized without a token.
-- **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /console-api/devices/challenge`):
+- **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /console-api/devices/challenge`). The `Devices` tab also shows the same pairing link as a QR code (`http://<lan-address>:<port>/?pair=<token>`), which pairs a phone when scanned:
   - `POST /console-api/devices/pair` with `{ "code": "123456", "name": "My Agent" }` sets an `HttpOnly` cookie for browsers **and** returns `{ "ok": true, "device": {...}, "token": "<raw-token>" }` once.
   - Non-browser clients send `Authorization: Bearer <raw-token>` on every subsequent request.
   - Unauthenticated remote requests receive `401 { "error": "untrusted_device", "pairingRequired": true }`.
@@ -51,6 +51,7 @@ Service `state` values:
 - `starting`: started by the console and still warming up.
 - `external`: running from this environment's folder, started outside the console.
 - `otherEnv`: port/app is running from a different folder or registered environment (`externalEnvName` / `externalPath`).
+- `self`: the developer console itself (`kind: "console"`), when the console manages its own folder. It is serving the request, so it is always running. `ensure` returns it as ready; `start`, `stop` and `restart` return `400`. Use `POST /console-api/console/restart` or `/console/stop` instead.
 - `unhealthy` / `crashed` / `stopped`.
 
 ### Logs, scripts & console lifecycle
