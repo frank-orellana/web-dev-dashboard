@@ -38,8 +38,13 @@ const isUp = computed(
   () =>
     props.service.status.state === 'running' ||
     props.service.status.state === 'external' ||
-    props.service.status.state === 'otherEnv',
+    props.service.status.state === 'otherEnv' ||
+    props.service.status.state === 'self',
 );
+// The console itself is not started or stopped from its own page: it has Open and nothing else.
+const isSelf = computed(() => props.service.status.state === 'self');
+// Colors of the pill and dot: the console's own state is shown as a running service.
+const tone = computed(() => (isSelf.value ? 'running' : props.service.status.state));
 const isManaged = computed(() => props.service.status.managed);
 const isExternalLike = computed(
   () => props.service.status.state === 'external' || props.service.status.state === 'otherEnv',
@@ -61,8 +66,8 @@ const otherEnvTarget = computed(
       <div class="grow">
         <div class="row">
           <h3>{{ service.name }}</h3>
-          <span class="pill" :class="service.status.state" :title="statusTip">
-            <span class="dot" :class="service.status.state" />
+          <span class="pill" :class="tone" :title="statusTip">
+            <span class="dot" :class="tone" />
             {{ statusLabel }}
           </span>
         </div>
@@ -71,7 +76,7 @@ const otherEnvTarget = computed(
     </div>
 
     <div class="stack" style="gap: 6px">
-      <div class="row small">
+      <div v-if="service.command" class="row small">
         <code class="cmd-code">{{ service.command }}</code>
       </div>
 
@@ -134,7 +139,7 @@ const otherEnvTarget = computed(
       </button>
 
       <button
-        v-if="!canControl"
+        v-if="!canControl && !isSelf"
         class="ok sm"
         type="button"
         :title="t.tips.startService"
@@ -167,6 +172,7 @@ const otherEnvTarget = computed(
       </button>
 
       <button
+        v-if="!isSelf"
         class="ghost sm"
         type="button"
         style="margin-left: auto"

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { recognizeCommand } from './recognize.ts';
 import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
@@ -256,7 +256,45 @@ function discoverToolDirs(dir: string, pm: 'pnpm' | 'npm' | 'yarn', relDirs: str
   return found;
 }
 
-export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
+/** The developer console that is running: the package it comes from, and the port it listens on. */
+export interface SelfConsole {
+  root: string;
+  port: number;
+}
+
+/** True when two folder paths name the same place on this computer (case and slashes ignored). */
+export function isSameFolder(a: string, b: string): boolean {
+  const norm = (p: string) => resolve(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return norm(a) === norm(b);
+}
+
+function consoleServiceDef(
+  env: EnvironmentRecord,
+  pm: 'pnpm' | 'npm' | 'yarn',
+  scripts: Record<string, string>,
+  port: number,
+): ServiceDef {
+  // The script that starts this console, when the package has one; the UI shows it as the command.
+  const launcher = scripts.serve ? runPrefix(pm, 'serve') : scripts.dev ? runPrefix(pm, 'dev') : '';
+  return {
+    id: 'console',
+    kind: 'console',
+    name: `${env.name} (console)`,
+    description:
+      'The developer console serving this page. It is already running, so restart or stop it from the header.',
+    command: launcher,
+    cwd: env.path,
+    url: `http://localhost:${port}`,
+    port,
+  };
+}
+
+/**
+ * Services of one environment. When the environment is the folder the console itself comes from,
+ * the console is listed as a service in place of the generic dev/start/preview servers, which would
+ * point at a port nothing listens on.
+ */
+export function discoverServices(env: EnvironmentRecord, self?: SelfConsole): ServiceDef[] {
   const dir = env.path;
   if (!existsSync(dir)) return [];
 
@@ -265,6 +303,11 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
   const scripts = pkg?.scripts ?? {};
   const manifest = loadManifest(dir);
   const services: ServiceDef[] = [];
+  const runsThisConsole = Boolean(self && isSameFolder(dir, self.root));
+
+  if (self && runsThisConsole) {
+    services.push(consoleServiceDef(env, pm, scripts, self.port));
+  }
 
   if (manifest?.services?.length) {
     for (const svc of manifest.services) {
@@ -282,7 +325,7 @@ export function discoverServices(env: EnvironmentRecord): ServiceDef[] {
         cmdHints: svc.cmdHints,
       });
     }
-  } else {
+  } else if (!runsThisConsole) {
     // Generic Node / web project auto-discovery
     const appTitle = readHtmlTitle(dir);
     if (scripts.dev) {

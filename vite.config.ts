@@ -18,7 +18,7 @@ const consoleApiPlugin = (): Plugin => ({
   configureServer(server) {
     const store = new EnvironmentStore(repoRoot);
     const devices = new DeviceStore();
-    const manager = new ConsoleManager(store);
+    const manager = new ConsoleManager(store, { self: { root: consoleRoot, port: consolePort } });
     const handler = createConsoleApiHandler(manager, {
       devices,
       port: consolePort,

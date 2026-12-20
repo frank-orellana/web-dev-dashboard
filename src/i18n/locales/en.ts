@@ -31,8 +31,10 @@ export const en = {
     unhealthy: 'Unhealthy',
     crashed: 'Crashed',
     stopped: 'Stopped',
+    self: 'Running (this console)',
   },
   statusTips: {
+    self: 'This is the developer console serving this page. It is already running.',
     running: 'Started by this console and responding to HTTP health checks.',
     starting: 'Process was launched by this console and is still starting up.',
     external: 'Running from this environment folder, but started outside this console (e.g. in another terminal).',

@@ -1,4 +1,4 @@
-export type ServiceKind = 'dev' | 'preview' | 'api' | 'tool' | 'custom';
+export type ServiceKind = 'dev' | 'preview' | 'api' | 'tool' | 'custom' | 'console';
 
 export type ServiceLifecycleState =
   | 'running'
@@ -7,7 +7,9 @@ export type ServiceLifecycleState =
   | 'otherEnv'
   | 'unhealthy'
   | 'crashed'
-  | 'stopped';
+  | 'stopped'
+  /** The developer console itself, serving this page: it cannot be started or stopped here. */
+  | 'self';
 
 export interface CustomServiceDef {
   id: string;

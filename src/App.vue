@@ -45,7 +45,7 @@ const activeEnv = computed<EnvironmentSnapshot | undefined>(() => {
 
 const primaryServices = computed(() =>
   (activeEnv.value?.services ?? []).filter(
-    (s) => s.kind === 'dev' || s.kind === 'preview' || s.kind === 'api',
+    (s) => s.kind === 'dev' || s.kind === 'preview' || s.kind === 'api' || s.kind === 'console',
   ),
 );
 const toolServices = computed(() =>
@@ -61,7 +61,12 @@ const healthSummary = computed(() => {
   let starting = 0;
   let issues = 0;
   for (const s of all) {
-    if (s.status.state === 'running' || s.status.state === 'external' || s.status.state === 'otherEnv') {
+    if (
+      s.status.state === 'running' ||
+      s.status.state === 'external' ||
+      s.status.state === 'otherEnv' ||
+      s.status.state === 'self'
+    ) {
       healthy++;
     } else if (s.status.state === 'starting') {
       starting++;

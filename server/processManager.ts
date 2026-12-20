@@ -8,6 +8,7 @@ import {
   discoverServices,
   readGitInfo,
   runPrefix,
+  type SelfConsole,
 } from './discovery.ts';
 import {
   classifyExternalOrigin,
@@ -19,6 +20,7 @@ import {
 import type { EnvironmentStore } from './store.ts';
 import type {
   ConsoleStateSnapshot,
+  EnvironmentRecord,
   EnvironmentSnapshot,
   HealthProbe,
   LogEntry,
@@ -28,6 +30,15 @@ import type {
   ServiceSnapshot,
   ServiceStatus,
 } from './types.ts';
+
+export interface ConsoleManagerOptions {
+  startHealthPolling?: boolean;
+  /** The console's own package and port, when it manages the folder it comes from. */
+  self?: SelfConsole;
+}
+
+const SELF_CONTROL_MESSAGE =
+  'This is the developer console itself. Use Restart Console or Stop Console in the header.';
 
 const MAX_LOG_LINES = 500;
 const HEALTH_INTERVAL_MS = 15_000;
@@ -202,9 +213,11 @@ export class ConsoleManager {
   private healthTimer?: ReturnType<typeof setInterval>;
   private activeProbe?: Promise<void>;
   private probeAgain = false;
+  private readonly self?: SelfConsole;
 
-  constructor(store: EnvironmentStore, options?: { startHealthPolling?: boolean }) {
+  constructor(store: EnvironmentStore, options?: ConsoleManagerOptions) {
     this.store = store;
+    this.self = options?.self;
     if (options?.startHealthPolling !== false) {
       this.healthTimer = setInterval(() => {
         if (this.shouldPollInBackground()) {
@@ -281,16 +294,22 @@ export class ConsoleManager {
     this.logs.set(key, []);
   }
 
+  /** The services of an environment as this console sees them. */
+  private discover(env: EnvironmentRecord): ServiceDef[] {
+    return discoverServices(env, this.self);
+  }
+
   private findService(envId: string, serviceId: string): { envPath: string; def: ServiceDef } {
     const env = this.store.get(envId);
     if (!env) throw new Error(`Environment not found: ${envId}`);
-    const def = discoverServices(env).find((s) => s.id === serviceId);
+    const def = this.discover(env).find((s) => s.id === serviceId);
     if (!def) throw new Error(`Service not found: ${serviceId}`);
     return { envPath: env.path, def };
   }
 
   async startService(envId: string, serviceId: string): Promise<ServiceStatus> {
     const { def } = this.findService(envId, serviceId);
+    if (def.kind === 'console') throw new Error(SELF_CONTROL_MESSAGE);
     const key = this.serviceKey(envId, serviceId);
     const existing = this.services.get(key);
     if (existing?.child && !existing.stopping) {
@@ -365,6 +384,7 @@ export class ConsoleManager {
 
   async stopService(envId: string, serviceId: string): Promise<ServiceStatus> {
     const { def } = this.findService(envId, serviceId);
+    if (def.kind === 'console') throw new Error(SELF_CONTROL_MESSAGE);
     const key = this.serviceKey(envId, serviceId);
     const runtime = this.services.get(key);
     const external = this.externalMatches.get(key);
@@ -442,7 +462,7 @@ export class ConsoleManager {
       await this.refreshHealth();
       const snap = this.getServiceSnapshot(envId, serviceId);
       const url = snap.status.detectedUrl || snap.url;
-      if (snap.status.state === 'running' || snap.status.state === 'external') {
+      if (snap.status.state === 'running' || snap.status.state === 'external' || snap.status.state === 'self') {
         return { ready: true, status: snap.status, url };
       }
       if (snap.status.state === 'crashed') {
@@ -462,7 +482,11 @@ export class ConsoleManager {
     await this.refreshHealth();
     const current = this.getServiceSnapshot(envId, serviceId);
     const currentUrl = current.status.detectedUrl || current.url;
-    if (current.status.state === 'running' || current.status.state === 'external') {
+    if (
+      current.status.state === 'running' ||
+      current.status.state === 'external' ||
+      current.status.state === 'self'
+    ) {
       return { ready: true, started: false, status: current.status, url: currentUrl };
     }
     await this.startService(envId, serviceId);
@@ -622,7 +646,9 @@ export class ConsoleManager {
 
       for (const env of envs) {
         if (!existsSync(env.path)) continue;
-        for (const def of discoverServices(env)) {
+        for (const def of this.discover(env)) {
+          // The console answers this probe itself, so it is never probed over HTTP.
+          if (def.kind === 'console') continue;
           const key = this.serviceKey(env.id, def.id);
           const runtime = this.services.get(key);
 
@@ -732,6 +758,11 @@ export class ConsoleManager {
     const probe = this.health.get(key);
     const managed = Boolean(runtime?.child);
 
+    // This process is serving the request that asks, so it is running by definition.
+    if (def.kind === 'console') {
+      return { state: 'self', managed: false, detectedUrl: def.url, logKey: key };
+    }
+
     let state: ServiceLifecycleState = 'stopped';
     if (managed) {
       if (probe?.ok) {
@@ -768,7 +799,7 @@ export class ConsoleManager {
     const environments: EnvironmentSnapshot[] = records.map((rec) => {
       const exists = existsSync(rec.path);
       const services: ServiceSnapshot[] = exists
-        ? discoverServices(rec).map((def) => ({
+        ? this.discover(rec).map((def) => ({
             ...def,
             status: this.computeServiceStatus(rec.id, def),
           }))

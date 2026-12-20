@@ -33,8 +33,10 @@ export const es: ConsoleMessages = {
     unhealthy: 'Sin respuesta',
     crashed: 'Detenido por error',
     stopped: 'Detenido',
+    self: 'Activo (esta consola)',
   },
   statusTips: {
+    self: 'Es la consola de desarrollo que sirve esta página. Ya está en ejecución.',
     running: 'Iniciado por esta consola y respondiendo a comprobaciones HTTP.',
     starting: 'Proceso iniciado por esta consola; aún está arrancando.',
     external: 'Ejecutándose desde la carpeta de este entorno, pero iniciado fuera de esta consola (ej. otra terminal).',

@@ -31,7 +31,7 @@ const MIME: Record<string, string> = {
 
 const store = new EnvironmentStore(defaultRepoRoot);
 const devices = new DeviceStore();
-const manager = new ConsoleManager(store);
+const manager = new ConsoleManager(store, { self: { root: consoleDir, port: PORT } });
 
 let server: http.Server;
 
