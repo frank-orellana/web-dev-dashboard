@@ -2,7 +2,8 @@
 
 A dashboard that runs on your PC and shows everything a project starts while you work on it: its
 dev and preview servers, its package.json scripts, and the other copies of the project on disk.
-Phones and tablets on the same Wi-Fi can open it once they are paired.
+It listens on this PC only until you turn on network access, so phones and tablets on the same Wi-Fi
+can open it only once you do and they are paired.
 
 ## What you get
 
@@ -13,7 +14,9 @@ Phones and tablets on the same Wi-Fi can open it once they are paired.
   that publish or ask questions are left to Apps & Health or your terminal.
 - **Environments:** the project folder plus any other checkout or worktree you register, so you can
   see which copy is running.
-- **Devices:** pair a phone or tablet with a QR code or a six-digit code, and revoke it later.
+- **Devices:** turn on network access (optionally HTTPS), pair a phone or tablet with a QR code or a
+  six-digit code, and revoke it later. Everything in this tab is managed on the PC that runs the
+  dashboard.
 
 ## Set it up with an AI agent
 
@@ -58,9 +61,11 @@ it from the header.
 ## Pair a phone or tablet
 
 Pairing lets a device control the dashboard. Localhost is always trusted; every other device must
-be paired once.
+be paired once. Phones can pair only after network access is on (see
+[Network access and HTTPS](#network-access-and-https)).
 
-1. On the PC, open **Devices** and choose **Generate Pairing Code**.
+1. On the PC, open **Devices**, turn on **Allow devices on the network** under **Network access**,
+   save, and restart the console. Then choose **Generate Pairing Code**.
 2. Scan the QR code with the phone's camera. The phone opens the dashboard and pairs itself.
    Or open the LAN address on the phone and type the six-digit code.
 
@@ -73,6 +78,27 @@ A paired device stays trusted for **7 days** by default. Change that for devices
 with **Lifetime for new devices**, or set a lifetime for one device, including **Never expires**.
 An expired device stays in the list marked **Expired** and cannot connect until you give it a new
 lifetime. Use **Rename** to change a device's name, and **Revoke** to remove access at once.
+
+## Network access and HTTPS
+
+The dashboard starts on this PC only: its address is `127.0.0.1`, so no other computer or phone can
+reach it. The **Network access** card on the **Devices** tab changes that. Only the PC that runs the
+console can use the card.
+
+- **Allow devices on the network** makes the console listen on every network interface. The LAN
+  addresses it finds appear under **Devices**, and the pairing code and QR code become available.
+- **Use HTTPS** serves the console over HTTPS. Enter the path to a certificate file and its private
+  key, both in PEM format. The console checks that they load before it saves the change. Phones must
+  trust the certificate: a self-signed certificate shows a warning on each device until it is
+  installed there.
+
+Both settings are saved in `access.json` in `~/.web-dev-dashboard/`, or the path set in
+`CONSOLE_ACCESS`. They take effect after the console restarts; the card shows a **Restart console**
+button when a restart is needed. Environment variables override the saved settings (see
+[Environment variables](#environment-variables)), and the card says so when one does.
+
+Use HTTPS whenever devices other than this PC will connect. Over plain HTTP, the pairing cookie or
+token travels unencrypted, so anyone on the same network can read it.
 
 ## How trusted devices are recognized and stored
 
@@ -157,12 +183,80 @@ const server = http.createServer((req, res) => {
 so the tool must see the same `CONSOLE_DEVICES` file, and `CONSOLE_PORT` must match the dashboard's
 port when that is not the default.
 
+## Security
+
+The dashboard is a control panel for your own projects. Anyone who can use it can start the
+servers and scripts it lists, so keep it to devices you own, and to networks you trust.
+
+**What this PC can do and what a paired device can do**
+
+- A paired device (a phone, a tablet, or another computer that pairs) can see the apps, health,
+  scripts, logs, and device list. It can start and stop services and run `package.json` scripts.
+- Only this PC can add or remove folders, add a custom service command, pair devices, rename,
+  revoke or change the lifetime of a device, change network access, and restart or stop the console.
+  Other devices get `403 host_only` for these, and the controls are hidden from them.
+
+**Shell-level control.** The dashboard runs commands through a shell as the user who started it, with
+that user's files and permissions. A registered folder runs whatever its `package.json` scripts and
+`dev-console.json` describe when a service or script from it starts. So:
+
+- Registering a folder means trusting its code. Its `package.json` scripts and any `dev-console.json`
+  custom service command run as you when you start them, from this PC or from a paired device.
+- A paired device can therefore cause any command already set up in a registered folder to run. It
+  cannot add a new command: only this PC can add folders and custom service commands.
+- Script arguments sent from a device are checked before they reach the shell. Arguments that contain
+  shell operators or quoting (`;`, `&`, `|`, `<`, `>`, backticks, `$(`, quotes and similar) are
+  refused with `400`, so an argument cannot chain another command. Flags that the script itself
+  understands are still passed through.
+- Logs and the state the console shows include the command lines and the output of your servers. If a
+  script prints a secret, paired devices can read it.
+
+**Requests from browsers and other sites.** The console refuses a request that comes from another
+website (an `Origin` or `Sec-Fetch-Site` header that does not match the console), and a request from
+this PC that is addressed to a name other than `localhost`, `127.0.0.1` or `[::1]`. The second check
+stops a web page on another site from using your browser to reach the console through DNS
+rebinding. Requests that change data must send `Content-Type: application/json`. Responses send
+`X-Content-Type-Options`, `X-Frame-Options: DENY`, a `Referrer-Policy`, and a Content Security
+Policy for the UI.
+
+**Pairing.** A pairing code is six digits, works once, and expires after five minutes. After five
+failed attempts from one address, or thirty in total within ten minutes, pairing is refused for ten
+minutes. Device secrets are stored only as SHA-256 hashes.
+
+**Proxies and tunnels.** The console treats a request as coming from this PC when the connection comes
+from this PC and the request names a local host. A proxy or tunnel on this PC that forwards outside
+requests would therefore look local to the console. Do not put one in front of the console; use the
+network access and HTTPS settings instead.
+
+## Protect your own tools with the pairing
+
+A tool you run yourself, such as a dev server opened from a phone or a small API, may listen on the
+whole network. Anyone on that network can then reach it. The `guard` helper lets such a tool accept
+only this PC and the devices paired in the dashboard:
+
+```ts
+import http from 'node:http';
+import { allowDevice } from 'web-dev-dashboard/guard';
+
+const server = http.createServer((req, res) => {
+  if (!allowDevice(req, res)) return;   // a browser is sent to the pairing page; anything else gets 401
+  // ...
+});
+```
+
+`allowDevice` returns `true` for requests it lets through. For the others it answers and returns
+`false`, so the tool only has to stop there. The check reads the same device list as the dashboard,
+so the tool must see the same `CONSOLE_DEVICES` file, and `CONSOLE_PORT` must match the dashboard's
+port when that is not the default.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `CONSOLE_PORT` | `5190` | Port of the dashboard. |
-| `CONSOLE_HOST` | `0.0.0.0` | Address the standalone server listens on. |
+| `CONSOLE_HOST` | `127.0.0.1` | Address the standalone server listens on. Set it to override the network access setting; `0.0.0.0` listens on every interface. |
+| `CONSOLE_TLS_CERT`, `CONSOLE_TLS_KEY` | not set | Certificate and private key (PEM) that turn on HTTPS. Both are needed. They override the HTTPS settings in the Devices tab. |
+| `CONSOLE_ACCESS` | `~/.web-dev-dashboard/access.json` | Saved network access settings (the Devices tab). |
 | `CONSOLE_ROOT` | the working folder | The project the dashboard manages. |
 | `CONSOLE_ENVIRONMENTS` | `~/.web-dev-dashboard/environments.json` | Registered checkouts. |
 | `CONSOLE_DEVICES` | `~/.web-dev-dashboard/devices.json` | Paired devices. |

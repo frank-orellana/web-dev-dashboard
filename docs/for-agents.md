@@ -62,6 +62,10 @@ Before you change anything, see what it recognizes:
 Most projects need no configuration beyond this. Recognition already covers the common dev servers,
 bundlers, type checkers, linters, test runners and deploy tools.
 
+When you call the API with a body (a `POST` or `PATCH`), send `Content-Type: application/json`. The
+console refuses a body sent with any other type (`415`), and it refuses requests from other websites
+(`403`).
+
 ## 5. Add dev-console.json only where recognition is wrong or missing
 
 Create `<project>/dev-console.json` only if step 4 shows a problem, such as:
@@ -105,8 +109,13 @@ Do not do these yourself. They change security or shared state:
 
 - **Pairing devices.** Generating pairing codes, pairing a phone, renaming or revoking devices, and
   changing lifetimes or the default lifetime all decide who can control the dashboard. Ask the user.
-- **Network exposure.** The console listens on `0.0.0.0` by default, so other devices on the LAN can
-  reach it once they are paired. Ask before you set `CONSOLE_HOST`.
+  These calls work only from the PC that runs the console; from anywhere else they return `403`.
+- **Network exposure.** The console listens on `127.0.0.1` by default, so no other device can reach
+  it. Turning on network access (the **Network access** card on the Devices tab, or `CONSOLE_HOST`)
+  lets devices on the LAN reach it once they are paired. Turning on HTTPS (`CONSOLE_TLS_CERT` and
+  `CONSOLE_TLS_KEY`, or the same card) needs a certificate. Ask the user before you change either.
+- **Folders and commands.** Adding a folder or a custom service command also runs that folder's code
+  when it starts. Ask before you register one that the user did not name.
 - **Stopping the console.** Stop only a console you started, with
   `POST /console-api/console/stop`. Never stop processes by name or by port.
 - **Committing.** Do not commit `dev-console.json` unless the user asks. Never touch files under

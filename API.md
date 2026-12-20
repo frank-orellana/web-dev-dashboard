@@ -13,28 +13,53 @@ Before starting a dev server, preview server, local API, or tool app yourself:
 
 ## Authentication
 
-- **Localhost (`127.0.0.1`, `::1`):** always authorized without a token.
-- **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /console-api/devices/challenge`). The `Devices` tab also shows the same pairing link as a QR code (`http://<lan-address>:<port>/?pair=<token>`), which pairs a phone when scanned:
+- **Localhost (`127.0.0.1`, `::1`):** always authorized without a token, when the request also names a local host (`localhost`, `127.0.0.1` or `[::1]`) in its `Host` header.
+- **The console listens on `127.0.0.1` by default.** Other devices can reach it only after network access is turned on in the `Devices` tab (or `CONSOLE_HOST` is set) and the console restarts. HTTPS is optional; see [Network access](#network-access).
+- **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /console-api/devices/challenge`). The `Devices` tab also shows the same pairing link as a QR code (`http://<lan-address>:<port>/?pair=<token>`, or `https://` when HTTPS is on), which pairs a phone when scanned:
   - `POST /console-api/devices/pair` with `{ "code": "123456", "name": "My Agent" }` sets an `HttpOnly` cookie for browsers **and** returns `{ "ok": true, "device": {...}, "token": "<raw-token>" }` once.
   - Non-browser clients send `Authorization: Bearer <raw-token>` on every subsequent request.
   - The cookie's `Max-Age` matches the device's lifetime: it is set at pairing time, and a year when the device never expires. The server checks the expiry on every request, so a stale cookie still ends at `expiresAt`.
   - A device past its `expiresAt` is refused like an unknown one. It stays listed with `expired: true` until it is renewed with `PATCH /console-api/devices/:id` or revoked.
   - Unauthenticated remote requests receive `401 { "error": "untrusted_device", "pairingRequired": true }`.
+  - Failed pairing attempts are limited: after 5 failures from one address, or 30 in total within 10 minutes, `POST /devices/pair` returns `429 { "error": "too_many_attempts" }` with a `Retry-After` header (seconds) for 10 minutes.
+
+### Request rules
+
+These apply to every request, from this PC or any other device:
+
+- **Other websites are refused.** A request with an `Origin` header whose host differs from the console's `Host`, or with `Sec-Fetch-Site: cross-site`, gets `403 { "error": "cross_site_request" }`.
+- **Local requests must use a local name.** A request from this PC whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` gets `403 { "error": "foreign_host" }`.
+- **Bodies must be JSON.** A `POST`, `PUT`, `PATCH` or `DELETE` with a body and any `Content-Type` other than `application/json` gets `415 { "error": "unsupported_media_type" }`. Send `Content-Type: application/json` with every JSON body, including from scripts.
+- **Host-only routes.** These routes return `403 { "error": "host_only" }` to any device other than this PC: `POST /devices/challenge`, `PATCH /devices/settings`, `PATCH` and `DELETE /devices/:id`, `GET` and `PATCH /access`, `POST /environments`, `PATCH` and `DELETE /environments/:id`, `POST /console/restart`, and `POST /console/stop`.
+- **Responses** include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin`. The UI pages also send a Content Security Policy.
 
 ### Devices
 
-Trusted devices are stored in `CONSOLE_DEVICES` (default `~/.web-dev-dashboard/devices.json`). Only SHA-256 hashes of tokens are stored. Each device has `expiresAt` (ms since epoch, or `null` for never) and `expired`.
+Trusted devices are stored in `CONSOLE_DEVICES` (default `~/.web-dev-dashboard/devices.json`). Only SHA-256 hashes of tokens are stored. Each device has `expiresAt` (ms since epoch, or `null` for never) and `expired`. The file is written readable only by its owner where the system supports file modes.
 
 | Method & Path | Body | Description |
 |---|---|---|
-| `GET /console-api/devices` | — | Returns `{ devices, challenges, network, settings }`. `settings.defaultLifetimeDays` is the lifetime given to devices paired from now on. Pending codes appear in `challenges` until they expire or are used. |
-| `POST /console-api/devices/challenge` | `{ "label": "Phone" }` (optional) | Creates a one-time pairing code (5 minutes) and returns `{ challenge: { code, token, label, expiresAt }, network }`. |
+| `GET /console-api/devices` | — | Returns `{ devices, challenges, network, settings }`. `settings.defaultLifetimeDays` is the lifetime given to devices paired from now on. Pending codes appear in `challenges` until they expire or are used. From a paired device, `challenges` lists only `{ label, expiresAt }`: the codes and tokens are shown only on this PC. |
+| `POST /console-api/devices/challenge` | `{ "label": "Phone" }` (optional) | **Host only.** Creates a one-time pairing code (5 minutes) and returns `{ challenge: { code, token, label, expiresAt }, network }`. |
 | `POST /console-api/devices/pair` | `{ "code": "123456" }` or `{ "token": "<raw-token>" }`, plus optional `name` | Pairs the calling device. See Authentication. |
-| `PATCH /console-api/devices/:id` | `{ "name": "Lando's phone" }` and/or `{ "lifetimeDays": 30 }` or `{ "lifetimeDays": null }` | Renames the device and/or sets its lifetime from now. `lifetimeDays` is a whole number from 1 to 3650, or `null` for never. Returns `{ device, devices }`. Both fields are checked before anything is written, so an invalid `lifetimeDays` leaves the name unchanged. An empty body returns `400`. |
-| `PATCH /console-api/devices/settings` | `{ "defaultLifetimeDays": 7 }` or `{ "defaultLifetimeDays": null }` | Sets the lifetime given to devices paired from now on. Existing devices keep their own expiry. Returns `{ settings }`. A missing key or an out-of-range value returns `400`. |
-| `DELETE /console-api/devices/:id` | — | Revokes the device immediately. Returns `{ devices }`. |
+| `PATCH /console-api/devices/:id` | `{ "name": "Lando's phone" }` and/or `{ "lifetimeDays": 30 }` or `{ "lifetimeDays": null }` | **Host only.** Renames the device and/or sets its lifetime from now. `lifetimeDays` is a whole number from 1 to 3650, or `null` for never. Returns `{ device, devices }`. Both fields are checked before anything is written, so an invalid `lifetimeDays` leaves the name unchanged. An empty body returns `400`. |
+| `PATCH /console-api/devices/settings` | `{ "defaultLifetimeDays": 7 }` or `{ "defaultLifetimeDays": null }` | **Host only.** Sets the lifetime given to devices paired from now on. Existing devices keep their own expiry. Returns `{ settings }`. A missing key or an out-of-range value returns `400`. |
+| `DELETE /console-api/devices/:id` | — | **Host only.** Revokes the device immediately. Returns `{ devices }`. |
 
 Default lifetime: 7 days. Devices in a file written before lifetimes existed have no expiry and stay trusted. A missing or invalid `defaultLifetimeDays` in the file falls back to 7.
+
+### Network access
+
+Network access settings are saved in `CONSOLE_ACCESS` (default `~/.web-dev-dashboard/access.json`). They are set from the **Devices** tab, and they take effect after the console restarts. Both routes are **host only**.
+
+| Method & Path | Body | Description |
+|---|---|---|
+| `GET /console-api/access` | — | Returns `{ settings, running, pending, restartRequired }`. `settings` is the saved `{ lan, tls: { enabled, certFile, keyFile } }`. `running` is what the console is using now, and `pending` is what a restart would use. Each is `{ host, lanEnabled, protocol, tls?, hostOverridden, tlsOverridden }`. |
+| `PATCH /console-api/access` | `{ "lan": true, "tls": { "enabled": true, "certFile": "C:\\certs\\pc.pem", "keyFile": "C:\\certs\\pc.key" } }` | Changes any of the saved settings; omitted keys keep their value. `certFile` and `keyFile` may be `null` to clear them. When HTTPS is turned on, the certificate and key are loaded to check them before the file is written, and a bad change returns `400` with the file unchanged. Returns the same view as `GET`. Returns `501` if the server was started without access settings. |
+
+Restart the console with `POST /console-api/console/restart` to apply a change. `GET /console-api/state` and `GET /console-api/devices` report the network as `network: { port, lanUrls, lanEnabled, protocol, isLocalClient, currentDeviceId }`. `lanUrls` is empty unless network access is on, and `protocol` is `https` when HTTPS is on.
+
+With HTTPS on, the pairing cookie gets the `Secure` attribute, so browsers send it only over HTTPS.
 
 ### Logs, scripts & console lifecycle
 
@@ -106,5 +131,10 @@ curl -s -X POST http://127.0.0.1:5190/console-api/services/primary/preview/stop
 curl -s "http://127.0.0.1:5190/console-api/logs/svc:primary:dev?tail=40"
 
 # 7. Call from an authorized remote device using a Bearer token
+#    (the console must have network access on; see Network access)
 curl -s -H "Authorization: Bearer YOUR_DEVICE_TOKEN" http://192.168.1.42:5190/console-api/services
+
+# 8. Send a JSON body (Content-Type is required for any request with a body)
+curl -s -X POST -H "Content-Type: application/json" -d '{"args":"--full"}' \
+  http://127.0.0.1:5190/console-api/scripts/primary/build/run
 ```

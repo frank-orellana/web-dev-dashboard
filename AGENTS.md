@@ -12,6 +12,11 @@ and how to use it; this file says how to change it.
   - `discovery.ts`: reads a project's `package.json` and `dev-console.json` into services and scripts.
   - `recognize.ts`: describes a script from the command it runs (a table of known programs).
   - `devices.ts`, `guard.ts`: pairing and trusted devices. `guard.ts` is exported as `web-dev-dashboard/guard`.
+  - `access.ts`: network access settings (LAN on or off, optional HTTPS), read from `access.json` and
+    the `CONSOLE_HOST` / `CONSOLE_TLS_*` variables. `AccessController` backs `GET`/`PATCH /access`.
+  - `requestGuard.ts`: refuses cross-site requests, foreign `Host` names, and bodies without JSON.
+    `pairingLimit.ts`: limits failed pairing attempts. `security.ts`: response headers, the UI's
+    Content Security Policy, and `writePrivateFile` for the device and access files.
   - `store.ts`: registered environments. `externalDiscovery.ts`: listening ports and command lines.
   - `types.ts`: shared types. The UI imports it, type-only.
 - `src/`: Vue 3 UI. One component per view in `src/components/`.
@@ -62,8 +67,11 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
 - **Self-management:** when the managed folder is this package, discovery replaces the generic
   dev/start/preview services with one `console` service (state `self`). Check changes to it with
   `test/self-console.test.ts`, and with `pnpm serve` and `pnpm dev` on a spare port.
-- **Security surface:** the console listens on `0.0.0.0` by default and accepts LAN devices after
-  pairing. Review `api.ts` auth checks before loosening any of them.
+- **Security surface:** the console listens on `127.0.0.1` by default. Network access (LAN) and HTTPS
+  are switched on from the Devices tab, which saves `access.json`; `CONSOLE_HOST` overrides it.
+  Review `api.ts` (`isHostOnlyRoute`, the auth checks, the request guard) and `requestGuard.ts`
+  before loosening any of them. A change to what a paired device may do belongs in the host-only list
+  and in the UI gating (`DevicesView.vue`, `EnvironmentsView.vue`, `App.vue`'s `isHost`).
 
 ## TypeScript and Node
 
