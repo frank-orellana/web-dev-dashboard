@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -84,6 +84,23 @@ test('a bad change to the access settings is refused and the file is left as it 
     const pair = makeCert(dir, 'ok');
     controller.update({ tls: { enabled: true, certFile: pair.certFile, keyFile: pair.keyFile } });
     assert.equal(savedProtocol(file, {}), 'https');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a saved HTTPS change is checked even when environment variables set HTTPS for this run', { skip: !hasOpenssl }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'console-access-env-'));
+  try {
+    const file = join(dir, 'access.json');
+    const pair = makeCert(dir, 'env');
+    const env = { CONSOLE_TLS_CERT: pair.certFile, CONSOLE_TLS_KEY: pair.keyFile };
+    const controller = new AccessController(file, env);
+    assert.throws(
+      () => controller.update({ tls: { enabled: true, certFile: join(dir, 'missing.pem'), keyFile: join(dir, 'missing.key') } }),
+      /File not found/,
+    );
+    assert.equal(existsSync(file), false, 'a refused change is not written');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

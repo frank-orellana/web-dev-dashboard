@@ -136,19 +136,16 @@ export class AccessController {
         if (!(key in t)) continue;
         const value = t[key];
         if (value !== null && typeof value !== 'string') throw new Error(`tls.${key} must be a path or null`);
-        next.tls[key] = value ? value.trim() : undefined;
+        next.tls[key] = value?.trim() ? resolve(value.trim()) : undefined;
       }
     }
 
-    if (next.tls.enabled && !envTlsOverrides(this.env)) validateTls(next.tls);
+    // Checked even when environment variables set HTTPS for this run: the saved files take over when they are removed.
+    if (next.tls.enabled) validateTls(next.tls);
     mkdirSync(dirname(this.filePath), { recursive: true });
     writePrivateFile(this.filePath, `${JSON.stringify(next, null, 2)}\n`);
     return this.describe();
   }
-}
-
-function envTlsOverrides(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(env.CONSOLE_TLS_CERT && env.CONSOLE_TLS_KEY);
 }
 
 function sameAccess(a: EffectiveAccess, b: EffectiveAccess): boolean {
