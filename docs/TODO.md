@@ -44,10 +44,10 @@ in code. Fixed items are in the pull requests of that audit. A paired device is 
 
 ## Good practices
 
-- **`test/git-info.test.ts` fails on Linux with git 2.43.** Its own first check (that plain
-  `git status` runs a repository's clean filter after a file's time stamp changes) does not hold
-  there, so the test fails before it reaches the dashboard's code. Make that check skip the test
-  instead of failing it when the trap does not fire.
+- **`test/git-info.test.ts` can fail where git skips the clean filter.** Its own first check (that plain
+  `git status` runs a repository's clean filter after a file's time stamp changes) did not hold in one
+  Linux container with git 2.43, though it passes in CI on Ubuntu and Windows. Make that check skip the
+  test instead of failing it when the trap does not fire.
 - **Unit tests do not cover the UI.** Pairing (`PairingGate.vue`) and the Devices tab are tested only by
   hand. Before the first npm release, test pairing from a phone over HTTP and HTTPS, revoking it, and
   an expired device.
