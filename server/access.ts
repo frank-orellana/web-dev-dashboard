@@ -1,9 +1,14 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createSecureContext } from 'node:tls';
+import { createSelfSignedCertificate, isUsableDnsName } from './certificate.ts';
+import { lanAddresses } from './devices.ts';
 import { writePrivateFile } from './security.ts';
-import type { AccessSettings, AccessView, EffectiveAccess, TlsSettings } from './types.ts';
+import type { AccessSettings, AccessView, CreatedCertificate, EffectiveAccess, TlsSettings } from './types.ts';
+
+/** How long a certificate made from the Devices tab stays valid. Browsers warn about it either way. */
+export const CERTIFICATE_DAYS = 365;
 
 /**
  * Network access: which address the dashboard listens on, and whether it serves HTTPS.
@@ -125,6 +130,31 @@ export class AccessController {
   problem(): string | undefined {
     const reason = incompleteTls(this.settings(), this.env);
     return reason && `${reason} (settings file: ${this.filePath})`;
+  }
+
+  /**
+   * Makes a self-signed certificate for this PC's host names and LAN addresses, saved in a tls folder beside the
+   * settings file. It does not turn HTTPS on or save the file paths: the Devices tab fills them in, and the host saves
+   * them like any other change. Making a new one replaces the old one, which takes effect on restart.
+   */
+  createCertificate(now: Date = new Date()): CreatedCertificate {
+    const dnsNames = [...new Set(['localhost', hostname()])].filter(isUsableDnsName);
+    const ipAddresses = [...new Set(['127.0.0.1', ...lanAddresses()])];
+    const made = createSelfSignedCertificate({
+      dnsNames,
+      ipAddresses,
+      commonName: 'Dev Dashboard',
+      days: CERTIFICATE_DAYS,
+      now,
+    });
+    const dir = join(dirname(this.filePath), 'tls');
+    mkdirSync(dir, { recursive: true });
+    const certFile = join(dir, 'cert.pem');
+    const keyFile = join(dir, 'key.pem');
+    writePrivateFile(certFile, made.certPem);
+    writePrivateFile(keyFile, made.keyPem);
+    validateTls({ certFile, keyFile });
+    return { certFile, keyFile, names: [...dnsNames, ...ipAddresses], expiresAt: made.notAfter.getTime() };
   }
 
   describe(): AccessView {

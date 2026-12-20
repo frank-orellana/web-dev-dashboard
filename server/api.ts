@@ -43,7 +43,7 @@ function isHostOnlyRoute(method: string, path: string): boolean {
   if (method === 'POST' && path === '/environments') return true;
   if ((method === 'PATCH' || method === 'DELETE') && /^\/environments\/[^/]+$/.test(path)) return true;
   if (method === 'POST' && (path === '/dashboard/restart' || path === '/dashboard/stop')) return true;
-  if (path === '/access') return true;
+  if (path === '/access' || path === '/access/certificate') return true;
   return false;
 }
 
@@ -466,6 +466,16 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         }
         const body = await readBody(req);
         sendJson(res, 200, options.access.update(body));
+        return true;
+      }
+
+      // POST /dashboard-api/access/certificate: makes a self-signed certificate for this PC (see AccessController.createCertificate)
+      if (method === 'POST' && path === '/access/certificate') {
+        if (!options.access) {
+          sendJson(res, 501, { error: 'Network access settings are not available in this server mode' });
+          return true;
+        }
+        sendJson(res, 200, options.access.createCertificate());
         return true;
       }
 

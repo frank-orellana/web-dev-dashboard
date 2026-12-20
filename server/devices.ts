@@ -61,18 +61,20 @@ export function isLocalRequest(remoteAddress: string | undefined, host: string |
   return isLocalAddress(remoteAddress) && isLocalHostHeader(host);
 }
 
-export function getLanUrls(port: number, protocol: 'http' | 'https' = 'http'): string[] {
-  const nets = networkInterfaces();
-  const urls: string[] = [];
-  for (const entries of Object.values(nets)) {
+/** The IPv4 addresses of this PC that other devices on the network can reach. */
+export function lanAddresses(): string[] {
+  const addresses: string[] = [];
+  for (const entries of Object.values(networkInterfaces())) {
     if (!entries) continue;
     for (const net of entries) {
-      if (net.family === 'IPv4' && !net.internal) {
-        urls.push(`${protocol}://${net.address}:${port}`);
-      }
+      if (net.family === 'IPv4' && !net.internal) addresses.push(net.address);
     }
   }
-  return urls;
+  return addresses;
+}
+
+export function getLanUrls(port: number, protocol: 'http' | 'https' = 'http'): string[] {
+  return lanAddresses().map((address) => `${protocol}://${address}:${port}`);
 }
 
 export function parseCookie(cookieHeader: string | undefined, name: string): string | undefined {

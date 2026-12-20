@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import QRCode from 'qrcode';
 import type {
   AccessView,
+  CreatedCertificate,
   EffectiveAccess,
   NetworkInfo,
   PairingChallenge,
@@ -45,6 +46,7 @@ const accessTls = ref(false);
 const accessCert = ref('');
 const accessKey = ref('');
 const savingAccess = ref(false);
+const creatingCert = ref(false);
 const restarting = ref(false);
 
 /** Only the computer that runs the dashboard may change devices, network access and folders. */
@@ -279,6 +281,21 @@ async function saveAccess() {
   }
 }
 
+/** Makes a certificate for this PC and fills in its paths. The host still saves them, like any other change. */
+async function createCertificate() {
+  creatingCert.value = true;
+  try {
+    const made = await dashboardApi.createAccessCertificate();
+    accessCert.value = made.certFile;
+    accessKey.value = made.keyFile;
+    emit('notice', 'ok', t.devices.certCreated(made.names.join(', '), formatDate(made.expiresAt)));
+  } catch (err) {
+    emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  } finally {
+    creatingCert.value = false;
+  }
+}
+
 /** Restarts the dashboard with the saved settings, then opens it at the address those settings use. */
 async function restartNow() {
   restarting.value = true;
@@ -369,6 +386,15 @@ onUnmounted(() => {
             <span>{{ t.devices.accessTls }}</span>
           </label>
           <p class="small muted" style="margin: 2px 0 0 24px">{{ t.devices.accessTlsHint }}</p>
+        </div>
+
+        <div v-if="accessTls" class="stack" style="gap: 6px">
+          <p class="small muted" style="margin: 0">{{ t.devices.certHint }}</p>
+          <div class="row">
+            <button class="sm" type="button" :disabled="creatingCert" @click="createCertificate">
+              {{ creatingCert ? t.devices.creatingCert : t.devices.createCert }}
+            </button>
+          </div>
         </div>
 
         <div v-if="accessTls" class="row" style="align-items: flex-end">

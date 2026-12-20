@@ -241,6 +241,16 @@ export interface EffectiveAccess {
   tlsOverridden: boolean;
 }
 
+/** A certificate made for this PC by POST /access/certificate. The paths are for the HTTPS settings. */
+export interface CreatedCertificate {
+  certFile: string;
+  keyFile: string;
+  /** The host names and IPv4 addresses the certificate is valid for. */
+  names: string[];
+  /** When the certificate expires, in ms since the epoch. */
+  expiresAt: number;
+}
+
 /** What the Devices tab shows: saved settings, what is running, and what a restart would use. */
 export interface AccessView {
   settings: AccessSettings;

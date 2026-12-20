@@ -89,8 +89,11 @@ dashboard can use the card.
   addresses it finds appear under **Devices**, and the pairing code and QR code become available.
 - **Use HTTPS** serves the dashboard over HTTPS. Enter the path to a certificate file and its private
   key, both in PEM format. The dashboard checks that they load before it saves the change. Phones must
-  trust the certificate: a self-signed certificate shows a warning on each device until it is
-  installed there.
+  trust the certificate. A self-signed certificate shows a warning on each device until it is installed
+  there. The card can make one for this PC: **Create certificate for this PC** writes a certificate and
+  key into the `tls` folder next to `access.json` and fills in the two paths. Save the settings to use it.
+  The certificate covers `localhost`, this PC's host name and its LAN addresses at the time, so make a
+  new one when the address changes.
 
 Both settings are saved in `access.json` in `~/.web-dev-dashboard/`, or the path set in
 `DASHBOARD_ACCESS`. They take effect after the dashboard restarts; the card shows a **Restart dashboard**
@@ -99,6 +102,11 @@ button when a restart is needed. Environment variables override the saved settin
 
 Use HTTPS whenever devices other than this PC will connect. Over plain HTTP, the pairing cookie or
 token travels unencrypted, so anyone on the same network can read it.
+
+An SSH tunnel was considered and not offered. It would need an SSH server on this PC and an SSH client,
+with keys, on every phone. Worse, the dashboard would see the tunnel as the PC itself: the connection
+comes from the loopback address and carries a `localhost` host name, which the dashboard treats as the
+host. A tunnel would therefore skip pairing entirely. Use a certificate instead.
 
 ## How trusted devices are recognized and stored
 

@@ -68,6 +68,11 @@ test('paired devices use the dashboard but cannot change trust, folders or the d
     assert.equal(stop.status, 403);
     assert.equal(stopCalled, false);
 
+    // A paired device cannot make a certificate either (the host does, from the Devices tab).
+    const cert = await fetch(`${base}/access/certificate`, { method: 'POST', headers: phone });
+    assert.equal(cert.status, 403);
+    assert.equal(((await cert.json()) as { error: string }).error, 'host_only');
+
     // A paired device sees that a code is pending, but not the code or the token.
     devices.createPairingChallenge('Tablet');
     const listed = (await (await fetch(`${base}/devices`, { headers: phone })).json()) as {

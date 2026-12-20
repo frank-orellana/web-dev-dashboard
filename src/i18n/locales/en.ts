@@ -247,6 +247,12 @@ export const en = {
     accessTls: 'Use HTTPS',
     accessTlsHint:
       'Encrypts traffic on the network. Needs a certificate and its private key in PEM format, and phones must trust the certificate.',
+    certHint:
+      'Creates a certificate for this PC. No authority signed it, so browsers warn about it on each device; accept the warning to continue. Create a new one if this PC gets a different network address.',
+    createCert: 'Create certificate for this PC',
+    creatingCert: 'Creating certificate…',
+    certCreated: (names: string, date: string) =>
+      `Certificate created for ${names}, valid until ${date}. Save the settings, then restart to use it.`,
     certFile: 'Certificate file (.crt or .pem)',
     keyFile: 'Private key file (.key or .pem)',
     saveAccess: 'Save settings',

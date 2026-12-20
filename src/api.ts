@@ -1,5 +1,6 @@
 import type {
   AccessView,
+  CreatedCertificate,
   DashboardStateSnapshot,
   CustomServiceDef,
   DeviceSettings,
@@ -85,6 +86,10 @@ export const dashboardApi = {
     tls?: { enabled?: boolean; certFile?: string | null; keyFile?: string | null };
   }): Promise<AccessView> {
     return request('/access', { method: 'PATCH', body: JSON.stringify(input) });
+  },
+
+  createAccessCertificate(): Promise<CreatedCertificate> {
+    return request('/access/certificate', { method: 'POST' });
   },
 
   setDefaultLifetime(defaultLifetimeDays: number | null): Promise<{ settings: DeviceSettings }> {

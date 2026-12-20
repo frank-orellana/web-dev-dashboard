@@ -249,6 +249,12 @@ export const es: DashboardMessages = {
     accessTls: 'Usar HTTPS',
     accessTlsHint:
       'Cifra el tráfico en la red. Necesita un certificado y su clave privada en formato PEM, y los teléfonos deben confiar en el certificado.',
+    certHint:
+      'Crea un certificado para este equipo. Ninguna autoridad lo ha firmado, así que los navegadores avisan en cada dispositivo; acepta el aviso para continuar. Crea uno nuevo si este equipo recibe otra dirección de red.',
+    createCert: 'Crear certificado para este equipo',
+    creatingCert: 'Creando certificado…',
+    certCreated: (names: string, date: string) =>
+      `Certificado creado para ${names}, válido hasta ${date}. Guarda los ajustes y reinicia para usarlo.`,
     certFile: 'Archivo de certificado (.crt o .pem)',
     keyFile: 'Archivo de clave privada (.key o .pem)',
     saveAccess: 'Guardar ajustes',
