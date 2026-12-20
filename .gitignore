@@ -2,3 +2,6 @@ node_modules
 dist
 *.log
 .cache
+
+# Compiled server for the published package (npm run build:lib)
+lib
