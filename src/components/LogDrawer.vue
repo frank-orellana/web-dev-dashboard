@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import type { LogEntry } from '../../server/types.ts';
+import type { LogEntry, RunSummary } from '../../server/types.ts';
+import { dashboardApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
 
 const props = defineProps<{
   title: string;
+  logKey: string;
   entries: LogEntry[];
 }>();
 
@@ -18,10 +20,53 @@ const autoScroll = ref(true);
 const copied = ref(false);
 const bodyEl = ref<HTMLElement | null>(null);
 
+/** The earlier run on screen; empty for the live log. */
+const runId = ref('');
+const runs = ref<RunSummary[]>([]);
+const runEntries = ref<LogEntry[]>([]);
+
+async function loadRuns() {
+  const key = props.logKey;
+  try {
+    const res = await dashboardApi.getRuns(key);
+    if (key === props.logKey) runs.value = res.runs;
+  } catch {
+    // the live log still works
+  }
+}
+
+watch(
+  () => props.logKey,
+  () => {
+    runId.value = '';
+    runs.value = [];
+    void loadRuns();
+  },
+  { immediate: true },
+);
+
+watch(runId, async (id) => {
+  runEntries.value = [];
+  if (!id) return;
+  try {
+    const res = await dashboardApi.getRunLog(props.logKey, id);
+    if (id === runId.value) runEntries.value = res.entries;
+  } catch {
+    if (id === runId.value) runId.value = '';
+  }
+});
+
+const shown = computed(() => (runId.value ? runEntries.value : props.entries));
+
+function runLabel(run: RunSummary): string {
+  const when = new Date(run.startedAt).toLocaleString();
+  return run.exitCode === null ? when : `${when} · ${t.logs.exit(run.exitCode)}`;
+}
+
 const filtered = computed(() => {
   const q = filter.value.trim().toLowerCase();
-  if (!q) return props.entries;
-  return props.entries.filter((e) => e.line.toLowerCase().includes(q));
+  if (!q) return shown.value;
+  return shown.value.filter((e) => e.line.toLowerCase().includes(q));
 });
 
 watch(
@@ -63,6 +108,16 @@ async function copyAll() {
         style="min-height: 28px; font-size: 12.5px; width: 220px"
         :placeholder="t.logs.filterPlaceholder"
       />
+      <select
+        v-if="runs.length"
+        v-model="runId"
+        :aria-label="t.logs.runs"
+        style="min-height: 28px; font-size: 12.5px"
+        @focus="loadRuns"
+      >
+        <option value="">{{ t.logs.live }}</option>
+        <option v-for="run in runs" :key="run.id" :value="run.id">{{ runLabel(run) }}</option>
+      </select>
       <label class="row small muted" style="cursor: pointer">
         <input v-model="autoScroll" type="checkbox" style="min-height: 0" />
         {{ t.logs.autoScroll }}
@@ -71,7 +126,7 @@ async function copyAll() {
         <button class="sm" type="button" :title="t.tips.logCopy" @click="copyAll">
           {{ copied ? t.logs.copied : t.logs.copy }}
         </button>
-        <button class="sm" type="button" :title="t.tips.logClear" @click="emit('clear')">
+        <button v-if="!runId" class="sm" type="button" :title="t.tips.logClear" @click="emit('clear')">
           {{ t.logs.clear }}
         </button>
         <button class="sm ghost" type="button" :title="t.tips.logClose" @click="emit('close')">

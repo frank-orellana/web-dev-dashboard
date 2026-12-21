@@ -246,7 +246,7 @@ function applyExample(scriptName: string, example: string) {
           </button>
 
           <button
-            v-if="script.runState && script.runState.status !== 'idle'"
+            v-if="script.runState && (script.runnable || script.runState.status !== 'idle')"
             class="ghost sm"
             type="button"
             :title="t.tips.cmdOutput"

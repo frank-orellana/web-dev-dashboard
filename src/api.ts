@@ -5,6 +5,7 @@ import type {
   CustomServiceDef,
   DeviceSettings,
   LogEntry,
+  RunSummary,
   NetworkInfo,
   PairingChallenge,
   ScriptRunState,
@@ -270,6 +271,14 @@ export const dashboardApi = {
 
   getLogs(key: string): Promise<{ key: string; entries: LogEntry[] }> {
     return request(`/logs/${encodeURIComponent(key)}`);
+  },
+
+  getRuns(key: string): Promise<{ runs: RunSummary[] }> {
+    return request(`/logs/${encodeURIComponent(key)}/runs`);
+  },
+
+  getRunLog(key: string, id: string): Promise<{ entries: LogEntry[] }> {
+    return request(`/logs/${encodeURIComponent(key)}/runs/${id}`);
   },
 
   clearLogs(key: string): Promise<{ key: string; entries: LogEntry[] }> {

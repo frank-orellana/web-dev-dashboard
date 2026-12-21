@@ -85,3 +85,25 @@ test('with stopOnExit, ending the dashboard stops what it started', async () => 
   await until('the process to end', () => !alive(pid));
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
+
+test('the logs of earlier runs are kept, up to a limit', async () => {
+  const { root, store } = project({ test: 'node -e "console.log(process.argv[1])"' });
+  const manager = new DashboardManager(store(), { startHealthPolling: false, stopOnExit: true });
+  const key = manager.scriptKey('primary', 'test');
+  try {
+    for (let i = 1; i <= 7; i++) {
+      const state = await manager.runScript('primary', 'test', `run${i}`);
+      await until(`run ${i}`, () => state.status !== 'running');
+    }
+    const runs = manager.getRuns(key);
+    assert.equal(runs.length, 5, 'the newest and four before it');
+    assert.equal(runs[0].exitCode, 0);
+    const lines = (id: string) => manager.getRunLog(key, id)!.map((e) => e.line);
+    assert.ok(lines(runs[0].id).includes('run7'));
+    assert.ok(lines(runs[4].id).includes('run3'));
+    assert.equal(manager.getRunLog(key, '1'), undefined);
+  } finally {
+    await manager.dispose();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});

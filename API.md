@@ -111,6 +111,8 @@ Service `state` values:
 |---|---|---|
 | `GET /dashboard-api/logs/:key` | `?tail=50` | Returns buffered log entries (`logKey` is returned on every service and script). |
 | `DELETE /dashboard-api/logs/:key` | — | Clears buffered logs for `:key`. |
+| `GET /dashboard-api/logs/:key/runs` | — | Earlier runs that have a log, newest first: `{ id, startedAt, finishedAt, exitCode }`. The running one is left out; up to 5 are kept. |
+| `GET /dashboard-api/logs/:key/runs/:id` | — | One earlier run's output, as log entries. |
 | `GET /dashboard-api/events` | `?log=<key>` | Server-sent events: `state` snapshots and one `log` event per new line of every log. With `log`, only that log: a `logs` event with everything buffered (`reset: true`), then batches of new lines. An empty `log` sends no log lines. |
 | `POST /dashboard-api/scripts/:envId/:scriptName/run` | `{ "args": "--full" }` | Runs a runnable `package.json` script and returns `{ runState }`. |
 | `POST /dashboard-api/scripts/:envId/:scriptName/stop` | — | Stops a running script. |

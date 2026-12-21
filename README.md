@@ -89,7 +89,8 @@ status, output and **Stop** button. Stop them from the dashboard before you stop
 them to stay, or set `DASHBOARD_STOP_ON_EXIT=1` to stop them with the dashboard.
 
 Each one is recorded in a `runs` folder next to `environments.json`, with up to about 2 MB of its
-output. The output is stored on disk, so treat that folder as you would a log file.
+output. The last five runs of each command and service are kept: pick one in the list at the top of its
+log. The output is stored on disk, so treat that folder as you would a log file.
 
 ## Pair another device
 

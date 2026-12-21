@@ -11,14 +11,25 @@ const HEARTBEAT_MS = 5000;
 const [logFile, command] = process.argv.slice(2);
 const fd = openSync(logFile, 'w', 0o600);
 let position = 0;
+const startedAt = Date.now();
+
+function write(value: Record<string, unknown>): void {
+  position += writeSync(fd, `${JSON.stringify({ ts: Date.now(), ...value })}\n`, position);
+}
+
+/** The first line says what ran, so an old log can be listed without any other file. */
+const header = () => write({ ts: startedAt, command });
 
 function record(value: Record<string, unknown>): void {
   if (fstatSync(fd).size > MAX_LOG_BYTES) {
     ftruncateSync(fd, 0);
     position = 0;
+    header();
   }
-  position += writeSync(fd, `${JSON.stringify({ ts: Date.now(), ...value })}\n`, position);
+  write(value);
 }
+
+header();
 
 setInterval(() => {
   const now = new Date();

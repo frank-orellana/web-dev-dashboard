@@ -174,6 +174,16 @@ export interface EnvironmentSnapshot {
   scripts: ScriptInfo[];
 }
 
+/** One earlier or current run of a command or service, read from its log file. */
+export interface RunSummary {
+  id: string;
+  startedAt: number;
+  /** When the last line was written. */
+  finishedAt: number;
+  /** Null when the process was stopped or ended without recording a code. */
+  exitCode: number | null;
+}
+
 export interface LogEntry {
   ts: number;
   stream: 'stdout' | 'stderr' | 'system';

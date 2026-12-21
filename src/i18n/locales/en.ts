@@ -194,6 +194,9 @@ export const en = {
     close: 'Close',
     empty: 'No output yet.',
     autoScroll: 'Auto-scroll',
+    runs: 'Which run to show',
+    live: 'Latest output',
+    exit: (code: number) => `exit ${code}`,
   },
   devices: {
     title: 'Trusted Devices & LAN Access',

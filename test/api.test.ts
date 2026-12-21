@@ -87,6 +87,14 @@ test('dashboard HTTP API serves state, registers environments, and runs scripts'
     assert.equal(finalStatus, 'passed', `expected script to pass, got ${finalStatus}; logs: ${JSON.stringify(logsBody.entries)}`);
     assert.ok(logsBody.entries.some((e) => e.line.includes('hello-from-script')));
 
+    // GET /logs/:key/runs and /runs/:id
+    const runsUrl = `${base}/logs/${encodeURIComponent(runBody.runState.logKey)}/runs`;
+    const { runs } = (await (await fetch(runsUrl)).json()) as { runs: { id: string }[] };
+    assert.equal(runs.length, 1);
+    const earlier = (await (await fetch(`${runsUrl}/${runs[0].id}`)).json()) as { entries: { line: string }[] };
+    assert.ok(earlier.entries.some((e) => e.line.includes('hello-from-script')));
+    assert.equal((await fetch(`${runsUrl}/1`)).status, 404);
+
     // DELETE /environments/:id
     const delRes = await fetch(`${base}/environments/${encodeURIComponent(addBody.environment.id)}`, {
       method: 'DELETE',

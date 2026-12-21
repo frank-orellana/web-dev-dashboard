@@ -196,6 +196,9 @@ export const es: DashboardMessages = {
     close: 'Cerrar',
     empty: 'Sin salida todavía.',
     autoScroll: 'Auto-desplazar',
+    runs: 'Qué ejecución mostrar',
+    live: 'Salida más reciente',
+    exit: (code: number) => `código ${code}`,
   },
   devices: {
     title: 'Dispositivos de Confianza y Red Local',

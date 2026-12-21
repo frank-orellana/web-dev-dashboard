@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The log drawer can show earlier runs of a command or service. The last five are kept.
+
 ## 0.2.0 - 2026-12-21
 
 - Favorite commands are shared by every device and listed in their own section.

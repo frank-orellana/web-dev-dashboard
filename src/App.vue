@@ -715,6 +715,7 @@ onUnmounted(() => {
 
     <LogDrawer
       v-if="openLogKey"
+      :log-key="openLogKey"
       :title="openLogTitle"
       :entries="logEntries"
       @clear="clearOpenLogs"

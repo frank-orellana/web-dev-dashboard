@@ -281,6 +281,8 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
             'GET /dashboard-api/state',
             'PUT /dashboard-api/pins',
             'GET /dashboard-api/logs/:key?tail=50',
+            'GET /dashboard-api/logs/:key/runs',
+            'GET /dashboard-api/logs/:key/runs/:id',
             'POST /dashboard-api/scripts/:envId/:scriptName/run',
             'POST /dashboard-api/scripts/:envId/:scriptName/stop',
             'POST /dashboard-api/dashboard/restart',
@@ -708,6 +710,20 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         }
         const runState = await manager.stopScript(envId, scriptName);
         sendJson(res, 200, { runState, state: snapshotWithNet() });
+        return true;
+      }
+
+      // GET /dashboard-api/logs/:key/runs[/:id]: earlier runs of a command or service, and one run's output
+      const runsMatch = /^\/logs\/([^/]+)\/runs(?:\/(\d+))?$/.exec(path);
+      if (method === 'GET' && runsMatch) {
+        const key = decodeURIComponent(runsMatch[1]);
+        if (!runsMatch[2]) {
+          sendJson(res, 200, { key, runs: manager.getRuns(key) });
+          return true;
+        }
+        const entries = manager.getRunLog(key, runsMatch[2]);
+        if (entries) sendJson(res, 200, { key, entries });
+        else sendJson(res, 404, { error: 'Run not found' });
         return true;
       }
 

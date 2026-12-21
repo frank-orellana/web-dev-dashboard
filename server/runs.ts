@@ -3,13 +3,15 @@
 // the processes back.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writePrivateFile } from './security.ts';
-import type { LogEntry } from './types.ts';
+import type { LogEntry, RunSummary } from './types.ts';
 
 const POLL_MS = 250;
+/** Earlier logs kept for each command or service, besides the newest. */
+const KEPT_RUNS = 4;
 /** A runner whose log is older than this is gone, even if its process id is in use again. */
 const STALE_MS = 30_000;
 // runner.ts in the repository, runner.js in the published package.
@@ -83,8 +85,87 @@ function isAlive(pid: number): boolean {
 }
 
 function filesFor(dir: string, key: string): { meta: string; log: string } {
-  const id = createHash('sha256').update(key).digest('hex').slice(0, 16);
+  const id = idFor(key);
   return { meta: join(dir, `${id}.json`), log: join(dir, `${id}.log`) };
+}
+
+function idFor(key: string): string {
+  return createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+interface LogRecord {
+  ts?: number;
+  stream?: LogEntry['stream'];
+  text?: string;
+  command?: string;
+  exit?: number | null;
+}
+
+function parseRecords(text: string): LogRecord[] {
+  const records: LogRecord[] = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    try {
+      records.push(JSON.parse(line) as LogRecord);
+    } catch {
+      // half written
+    }
+  }
+  return records;
+}
+
+/** The log files of one key: `<id>.log` is the newest run, `<id>.<startedAt>.log` are the ones before it. */
+function logNames(dir: string, key: string): string[] {
+  if (!existsSync(dir)) return [];
+  const pattern = new RegExp(`^${idFor(key)}(\\.\\d+)?\\.log$`);
+  return readdirSync(dir).filter((name) => pattern.test(name));
+}
+
+/** Sets the newest log aside before the next run writes over it, and drops the oldest ones. */
+function archiveLog(dir: string, key: string): void {
+  const { log } = filesFor(dir, key);
+  if (existsSync(log)) {
+    const startedAt = parseRecords(readFileSync(log, 'utf8'))[0]?.ts ?? Math.round(statSync(log).mtimeMs);
+    try {
+      renameSync(log, join(dir, `${idFor(key)}.${startedAt}.log`));
+    } catch {
+      rmSync(log, { force: true });
+    }
+  }
+  // The names differ only in a timestamp of the same length, so sorting them sorts by age.
+  const older = logNames(dir, key).filter((name) => name !== `${idFor(key)}.log`).sort();
+  for (const name of older.slice(0, -KEPT_RUNS)) rmSync(join(dir, name), { force: true });
+}
+
+/** The runs of a command or service that left a log, newest first. */
+export function runHistory(dir: string, key: string): RunSummary[] {
+  const runs: RunSummary[] = [];
+  for (const name of logNames(dir, key)) {
+    try {
+      const records = parseRecords(readFileSync(join(dir, name), 'utf8'));
+      const first = records[0];
+      if (!first?.ts) continue;
+      const last = records[records.length - 1];
+      runs.push({
+        id: String(first.ts),
+        startedAt: first.ts,
+        finishedAt: last.ts ?? first.ts,
+        exitCode: 'exit' in last ? (last.exit ?? null) : null,
+      });
+    } catch {
+      // removed while listing
+    }
+  }
+  return runs.sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/** The output of one run listed by runHistory, or undefined when its log is gone. */
+export function readRun(dir: string, key: string, id: string): LogRecord[] | undefined {
+  for (const name of logNames(dir, key)) {
+    const records = parseRecords(readFileSync(join(dir, name), 'utf8'));
+    if (String(records[0]?.ts) === id) return records;
+  }
+  return undefined;
 }
 
 export class Run {
@@ -196,7 +277,7 @@ export function startRun(dir: string, spec: Omit<RunMeta, 'pid' | 'startedAt'> &
   const { env, ...rest } = spec;
   const files = filesFor(dir, spec.key);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  rmSync(files.log, { force: true });
+  archiveLog(dir, spec.key);
   const child = spawn(process.execPath, [RUNNER, files.log, spec.command], {
     cwd: spec.cwd,
     env,

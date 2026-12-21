@@ -18,7 +18,7 @@ import {
   matchesCommandLine,
   type ListeningEntry,
 } from './externalDiscovery.ts';
-import { findRuns, killProcessTree, startRun, type Run } from './runs.ts';
+import { findRuns, killProcessTree, readRun, runHistory, startRun, type Run } from './runs.ts';
 import type { EnvironmentStore } from './store.ts';
 import type {
   DashboardStateSnapshot,
@@ -26,6 +26,7 @@ import type {
   EnvironmentSnapshot,
   HealthProbe,
   LogEntry,
+  RunSummary,
   ScriptRunState,
   ServiceDef,
   ServiceLifecycleState,
@@ -283,6 +284,24 @@ export class DashboardManager {
 
   getLogs(key: string): LogEntry[] {
     return this.logs.get(key) ?? [];
+  }
+
+  /** The runs that have a log, newest first, without the one that is still running. */
+  getRuns(key: string): RunSummary[] {
+    const runs = runHistory(this.runsDir, key);
+    const running = this.services.get(key)?.run ?? this.scripts.get(key)?.run;
+    return running ? runs.slice(1) : runs;
+  }
+
+  getRunLog(key: string, id: string): LogEntry[] | undefined {
+    return readRun(this.runsDir, key, id)?.flatMap(({ ts = 0, stream, text }) =>
+      stream && typeof text === 'string'
+        ? stripAnsi(text)
+            .split(/\r?\n/)
+            .filter((line) => line.trim())
+            .map((line) => ({ ts, stream, line }))
+        : [],
+    );
   }
 
   clearLogs(key: string): void {
