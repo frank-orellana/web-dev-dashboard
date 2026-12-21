@@ -220,3 +220,60 @@ test('restarting a dashboard brings it back on the same port, as a new process',
     }
   }
 });
+
+test('a restart is not held up by an open event stream, and one that fails leaves the old server serving', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'standalone-restart-stream-'));
+  const port = await freePortNumber();
+  const instance = startStandalone(root, 'streaming', port);
+  const base = `http://127.0.0.1:${port}/dashboard-api`;
+  const restart = () => fetch(`${base}/dashboard/restart`, { method: 'POST' });
+  const access = async () => (await (await fetch(`${base}/access`)).json()) as { instance: number; restartError?: string };
+  const until = async <T>(read: () => Promise<T | undefined>): Promise<T | undefined> => {
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const value = await read().catch(() => undefined);
+      if (value !== undefined) return value;
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    return undefined;
+  };
+  let newPid: number | undefined;
+  try {
+    await instance.waitFor(/listening at/);
+    const before = await health(port);
+    assert.ok(before);
+
+    // Settings that stop a new process from starting: HTTPS with files that are not there.
+    writeFileSync(
+      join(root, 'access.json'),
+      JSON.stringify({ lan: false, tls: { enabled: true, certFile: join(root, 'no.pem'), keyFile: join(root, 'no.key') } }),
+    );
+    const stream = await fetch(`${base}/events`);
+    await restart();
+    const failed = await until(async () => (await access()).restartError);
+    assert.ok(failed, `the old server should say why the restart failed. Output:\n${instance.output()}`);
+    assert.equal((await health(port))?.pid, before.pid);
+    await stream.body?.cancel().catch(() => {});
+
+    rmSync(join(root, 'access.json'));
+    const open = await fetch(`${base}/events`);
+    await restart();
+    newPid = await until(async () => {
+      const now = await health(port);
+      return now && now.pid !== before.pid ? now.pid : undefined;
+    });
+    assert.ok(newPid, `a new process should answer. Output:\n${instance.output()}`);
+    await open.body?.cancel().catch(() => {});
+    // The old process ends once the new one listens. Its pipes stay open: the new one inherited them.
+    assert.ok(await until(async () => (instance.child.exitCode === 0 ? true : undefined)), 'the old process should end');
+  } finally {
+    await cleanUp(root, [port], [instance]);
+    if (newPid) {
+      try {
+        process.kill(newPid);
+      } catch {
+        // already gone
+      }
+    }
+  }
+});

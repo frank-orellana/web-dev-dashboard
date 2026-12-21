@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createDashboardApiHandler } from '../server/api.ts';
-import { TOOL_COOKIE_NAME, DeviceStore, isLocalAddress, MAX_DEVICE_NAME_LENGTH, parseCookie } from '../server/devices.ts';
+import { TOOL_COOKIE_NAME, DeviceStore, describeUserAgent, isLocalAddress, MAX_DEVICE_NAME_LENGTH, parseCookie } from '../server/devices.ts';
 import { allowDevice } from '../server/guard.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
+
+// The guard reads the saved access settings: never the real ones in ~/.web-dev-dashboard.
+process.env.DASHBOARD_ACCESS = join(tmpdir(), `no-access-${process.pid}.json`);
 
 test('isLocalAddress distinguishes loopback from LAN addresses', () => {
   assert.equal(isLocalAddress('127.0.0.1'), true);
@@ -148,6 +151,22 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
     });
     assert.equal(bearerRes.status, 200);
 
+    // A device can log itself out, which revokes it and clears its cookie. This PC is not a device.
+    const own = await fetch(`${base}/devices/challenge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const { challenge: other } = (await own.json()) as { challenge: { code: string } };
+    const second = await fetch(`${base}/devices/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-remote': '192.168.1.51' },
+      body: JSON.stringify({ code: other.code }),
+    });
+    const mine = { 'x-test-remote': '192.168.1.51', Authorization: `Bearer ${((await second.json()) as { token: string }).token}` };
+    const out = await fetch(`${base}/devices/logout`, { method: 'POST', headers: { ...mine, 'Content-Type': 'application/json' } });
+    assert.equal(out.status, 200);
+    assert.match(out.headers.get('set-cookie') ?? '', /Max-Age=0/);
+    assert.equal((await fetch(`${base}/state`, { headers: mine })).status, 401);
+    const host = await fetch(`${base}/devices/logout`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    assert.equal(host.status, 400);
+
     // 5. Revoking the device immediately blocks the phone again
     const revRes = await fetch(`${base}/devices/${encodeURIComponent(device.id)}`, {
       method: 'DELETE',
@@ -235,6 +254,31 @@ test('a name sent while pairing is cut to the same length as a rename', () => {
     const labelled = store.createPairingChallenge(long);
     assert.equal(labelled.label?.length, MAX_DEVICE_NAME_LENGTH);
     assert.equal(store.redeemPairing({ code: labelled.code }).device.name.length, MAX_DEVICE_NAME_LENGTH);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a device that gives no name is named after its browser and system', () => {
+  const cases: [string, string][] = [
+    ['Mozilla/5.0 (Android 14; Mobile; rv:130.0) Gecko/130.0 Firefox/130.0', 'Firefox on Android'],
+    ['Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36 EdgA/128.0', 'Edge on Android'],
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', 'Safari on iPhone'],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36', 'Chrome on Windows'],
+  ];
+  for (const [agent, name] of cases) assert.equal(describeUserAgent(agent), name);
+  assert.equal(describeUserAgent('curl/8.0'), undefined);
+
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-ua-'));
+  try {
+    const store = new DeviceStore(join(root, 'devices.json'));
+    const pair = (extra: { name?: string; userAgent?: string }, label?: string) =>
+      store.redeemPairing({ code: store.createPairingChallenge(label).code, ...extra }).device.name;
+    const userAgent = cases[0][0];
+    assert.equal(pair({ userAgent }), 'Firefox on Android');
+    assert.equal(pair({ userAgent, name: 'Mine' }), 'Mine');
+    assert.equal(pair({ userAgent }, 'Kitchen tablet'), 'Kitchen tablet');
+    assert.equal(pair({ userAgent: 'curl/8.0' }), 'Trusted Device');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

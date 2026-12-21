@@ -20,6 +20,8 @@ export interface DashboardApiOptions {
   devices?: DeviceStore;
   port?: number;
   onRestart?: () => Promise<void> | void;
+  /** Why the last restart did not happen, if it did not. */
+  restartError?: () => string | undefined;
   onStop?: () => Promise<void> | void;
   /** For testing: override client address detection. */
   getRemoteAddress?: (req: IncomingMessage) => string | undefined;
@@ -121,6 +123,13 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
   const startedAt = Date.now();
   /** Open event streams of paired devices, so revoking a device can end them at once. */
   const deviceStreams = new Set<{ deviceId: string | undefined; close: () => void }>();
+
+  function revokeDevice(deviceId: string): void {
+    devices.revoke(deviceId);
+    for (const stream of [...deviceStreams]) {
+      if (stream.deviceId === deviceId) stream.close();
+    }
+  }
 
   function remoteAddressOf(req: IncomingMessage): string {
     const address = options.getRemoteAddress ? options.getRemoteAddress(req) : req.socket.remoteAddress;
@@ -454,7 +463,11 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
           sendJson(res, 501, { error: 'Network access settings are not available in this server mode' });
           return true;
         }
-        sendJson(res, 200, options.access.describe());
+        sendJson(res, 200, {
+          ...options.access.describe(),
+          instance: startedAt,
+          restartError: options.restartError?.(),
+        });
         return true;
       }
 
@@ -505,6 +518,18 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         return true;
       }
 
+      // POST /dashboard-api/devices/logout: a paired device gives up its own access
+      if (method === 'POST' && path === '/devices/logout') {
+        if (!auth.device) {
+          sendJson(res, 400, { error: 'This computer is not a paired device' });
+          return true;
+        }
+        revokeDevice(auth.device.id);
+        res.setHeader('Set-Cookie', `${TOOL_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+
       // PATCH /dashboard-api/devices/settings  { "defaultLifetimeDays": 30 | null }
       if (method === 'PATCH' && path === '/devices/settings') {
         const body = await readBody(req);
@@ -537,10 +562,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
       }
       if (method === 'DELETE' && devMatch) {
         const deviceId = decodeURIComponent(devMatch[1]);
-        devices.revoke(deviceId);
-        for (const stream of [...deviceStreams]) {
-          if (stream.deviceId === deviceId) stream.close();
-        }
+        revokeDevice(deviceId);
         sendJson(res, 200, { devices: devices.list() });
         return true;
       }

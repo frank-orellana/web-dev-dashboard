@@ -257,6 +257,10 @@ export interface AccessView {
   running: EffectiveAccess;
   pending: EffectiveAccess;
   restartRequired: boolean;
+  /** Changes when the dashboard restarts. Sent by GET /access. */
+  instance?: number;
+  /** Why the last restart did not happen. Sent by GET /access. */
+  restartError?: string;
 }
 
 export interface DashboardStateSnapshot {

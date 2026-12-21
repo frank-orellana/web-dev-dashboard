@@ -155,6 +155,32 @@ interface FileContents {
   defaultLifetimeDays: number | null;
 }
 
+/** A readable name for a browser, such as "Firefox on Android", for a device that did not give one. */
+export function describeUserAgent(userAgent: string | undefined): string | undefined {
+  if (!userAgent) return undefined;
+  // Order matters: most browsers also name the ones they are built on.
+  const browsers: [RegExp, string][] = [
+    [/\b(Edg|EdgA|EdgiOS|Edge)\//, 'Edge'],
+    [/\b(OPR|OPT)\//, 'Opera'],
+    [/SamsungBrowser\//, 'Samsung Internet'],
+    [/\b(Firefox|FxiOS)\//, 'Firefox'],
+    [/\b(Chrome|CriOS)\//, 'Chrome'],
+    [/Version\/[\d.]+.*Safari\//, 'Safari'],
+  ];
+  const systems: [RegExp, string][] = [
+    [/Android/, 'Android'],
+    [/iPhone/, 'iPhone'],
+    [/iPad/, 'iPad'],
+    [/Windows/, 'Windows'],
+    [/Mac OS X|Macintosh/, 'macOS'],
+    [/CrOS/, 'ChromeOS'],
+    [/Linux/, 'Linux'],
+  ];
+  const browser = browsers.find(([pattern]) => pattern.test(userAgent))?.[1];
+  const system = systems.find(([pattern]) => pattern.test(userAgent))?.[1];
+  return browser && system ? `${browser} on ${system}` : (browser ?? system);
+}
+
 export class DeviceStore {
   readonly filePath: string;
   private challenges = new Map<string, PairingChallenge>();
@@ -314,7 +340,7 @@ export class DeviceStore {
     const stored: StoredDevice = {
       id: randomBytes(8).toString('hex'),
       // The name comes from the device being paired, so it gets the same limit as a rename.
-      name: input.name?.trim().slice(0, MAX_DEVICE_NAME_LENGTH) || matched.label || 'Trusted Device',
+      name: input.name?.trim().slice(0, MAX_DEVICE_NAME_LENGTH) || matched.label || describeUserAgent(input.userAgent) || 'Trusted Device',
       createdAt: now,
       lastSeenAt: now,
       userAgent: input.userAgent?.slice(0, 160),

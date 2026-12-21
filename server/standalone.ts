@@ -52,16 +52,18 @@ const MIME: Record<string, string> = {
 const access = new AccessController();
 const running = access.running;
 const problem = access.problem();
-if (problem) {
-  console.error(`Cannot start the dashboard: ${problem}`);
+/** Ends a start that cannot go on. A restart that started this process is told why. */
+function fail(message: string): never {
+  console.error(message);
+  process.send?.({ error: message });
   process.exit(1);
 }
+if (problem) fail(`Cannot start the dashboard: ${problem}`);
 if (running.tls) {
   try {
     validateTls(running.tls);
   } catch (err) {
-    console.error(`Cannot start the dashboard with HTTPS: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    fail(`Cannot start the dashboard with HTTPS: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -110,19 +112,60 @@ const store = new EnvironmentStore(defaultRepoRoot);
 const devices = new DeviceStore();
 const manager = new DashboardManager(store, { self: { root: dashboardDir, port: PORT, protocol: running.protocol } });
 
-const restartSelf = async () => {
-  console.log('Restarting the dev dashboard...');
-  await new Promise<void>((done) => server.close(() => done()));
-  await manager.dispose();
+/** How long a restart waits for the new process to listen before giving up on it. */
+const RESTART_TIMEOUT_MS = 20_000;
+/** Why the last restart did not happen, shown to the host. */
+let restartError: string | undefined;
+
+/** Starts the replacement process. Resolves once it listens (undefined), or with why it did not. */
+function startReplacement(): Promise<string | undefined> {
   // The arguments are passed on, so a `--new` dashboard restarts as a separate one.
   const child = spawn(process.execPath, [selfScript, ...process.argv.slice(2)], {
     cwd: process.cwd(),
     env: process.env,
     detached: true,
-    stdio: 'inherit',
+    stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   });
-  child.unref();
-  process.exit(0);
+  return new Promise((done) => {
+    let reason: string | undefined;
+    const timer = setTimeout(() => {
+      child.kill();
+      done(reason ?? 'The new process did not start listening in time.');
+    }, RESTART_TIMEOUT_MS);
+    const finish = (result: string | undefined) => {
+      clearTimeout(timer);
+      done(result);
+    };
+    child.on('message', (message: unknown) => {
+      if (message === 'ready') {
+        child.unref();
+        finish(undefined);
+      } else if (typeof message === 'object' && message !== null && 'error' in message) {
+        reason = String(message.error);
+      }
+    });
+    child.on('error', (err) => finish(err.message));
+    child.on('close', (code) => finish(reason ?? `The new process ended (code ${code}). See the terminal of the dashboard.`));
+  });
+}
+
+const restartSelf = async () => {
+  console.log('Restarting the dev dashboard...');
+  restartError = undefined;
+  // Open event streams never end by themselves, so close() alone would wait for them forever.
+  await new Promise<void>((done) => {
+    server.close(() => done());
+    server.closeAllConnections();
+  });
+  const failure = await startReplacement();
+  if (failure === undefined) {
+    await manager.dispose();
+    process.exit(0);
+  }
+  // Keep serving with the settings this process started with, so the host can see why and fix them.
+  restartError = failure;
+  console.error(`Restart failed: ${failure}`);
+  server.listen(PORT, running.host);
 };
 
 const handleApi = createDashboardApiHandler(manager, {
@@ -130,6 +173,7 @@ const handleApi = createDashboardApiHandler(manager, {
   port: PORT,
   access,
   onRestart: restartSelf,
+  restartError: () => restartError,
   onStop: () => shutdown(),
 });
 
@@ -211,6 +255,8 @@ server.listen(PORT, running.host, () => {
     console.log('Only this PC can reach the dashboard. Turn on network access in the Devices tab to pair phones.');
   }
   console.log(`Primary workspace: ${defaultRepoRoot}`);
+  // Tell the process that restarted into this one that it can end.
+  process.send?.('ready', () => process.disconnect());
 });
 
 const shutdown = async () => {

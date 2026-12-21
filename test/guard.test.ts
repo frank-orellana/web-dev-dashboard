@@ -7,6 +7,9 @@ import { test } from 'node:test';
 import { TOOL_COOKIE_NAME, DeviceStore } from '../server/devices.ts';
 import { allowDevice } from '../server/guard.ts';
 
+// The guard reads the saved access settings: never the real ones in ~/.web-dev-dashboard.
+process.env.DASHBOARD_ACCESS = join(tmpdir(), `no-access-${process.pid}.json`);
+
 const ask = (store: DeviceStore, remoteAddress: string, headers: Record<string, string> = {}) => {
   const out = { status: 0, location: '' };
   const res = {
