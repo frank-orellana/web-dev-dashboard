@@ -7,6 +7,8 @@ and how to use it; this file says how to change it.
 
 - `server/`: Node side. Runs TypeScript directly (no build step).
   - `standalone.ts`: the `serve` entry point (port 5190 by default).
+  - `launch.ts`: decides how a start behaves. Joins a dashboard already on the port (over its HTTP API),
+    or picks a free port. Used by `standalone.ts` and `vite.config.ts`. Checks ports on both `127.0.0.1` and `0.0.0.0`.
   - `api.ts`: the `/dashboard-api/*` handler, shared by `standalone.ts` and the Vite dev middleware.
   - `processManager.ts`: `DashboardManager`. Starts and stops processes, probes health, computes service state.
   - `discovery.ts`: reads a project's `package.json` and `dev-dashboard.json` into services and scripts.

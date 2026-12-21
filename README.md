@@ -54,6 +54,24 @@ $env:DASHBOARD_ROOT = "C:\path\to\project"; npm run serve   # Windows PowerShell
 The browser UI is built into `dist/`. After you change anything under `src/`, run
 `npm run build:app` so the server shows the change.
 
+### Running more than one
+
+A PC has one dashboard by default. Starting it again is safe:
+
+- If a dashboard is already running on the port, the new start adds its folder to that dashboard
+  (as a project it lists) and exits. Open the running dashboard to see the project.
+- If another program holds the port, or `--new` is given, the dashboard starts on the next free port
+  and prints the address.
+- `pnpm dev` never joins another dashboard. It runs on the next free port when the default one is busy.
+
+```sh
+npm run serve -- --new              # a separate dashboard, on the next free port
+npm run serve -- --port 6000        # start from port 6000 instead of DASHBOARD_PORT
+```
+
+Trusted devices, registered projects and network settings are shared by every dashboard of the same
+Windows or macOS user. They live in `~/.web-dev-dashboard/` unless the variables below point elsewhere.
+
 When the managed folder is the dashboard's own folder, the dashboard lists itself as a service. It
 shows as running, with an Open button, because it is the process serving the page. Restart or stop
 it from the header.
