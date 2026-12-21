@@ -48,7 +48,8 @@ in code. Fixed items are in the pull requests of that audit. A paired device is 
   `git status` runs a repository's clean filter after a file's time stamp changes) did not hold in one
   Linux container with git 2.43, though it passes in CI on Ubuntu and Windows. Make that check skip the
   test instead of failing it when the trap does not fire.
-- **Unit tests do not cover the UI.** Pairing (`PairingGate.vue`) and the Devices tab are tested only by
-  hand. Before the first npm release, test pairing from a phone over HTTP and HTTPS, revoking it, and
-  an expired device.
+- **The pairing screens are tested only by hand.** The browser tests (`pnpm test:ui`) cover the main pages
+  with network access off. The pairing form (it appears only with network access on) and
+  `PairingGate.vue` on another device are not covered. Before relying on them, test pairing from a phone
+  over HTTP and HTTPS, revoking it, and an expired device.
 - **No lint or format check.** Add one to CI once the code style is settled.

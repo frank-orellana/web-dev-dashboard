@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { readGitInfo } from '../server/discovery.ts';
+import { GitInfoCache, readGitInfo } from '../server/discovery.ts';
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
@@ -63,4 +63,33 @@ test("reading a folder's git state runs no program named by that repository", ()
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('git state is read once per folder for a few seconds, then again', () => {
+  let clock = 1000;
+  const reads: string[] = [];
+  const cache = new GitInfoCache({
+    read: (dir) => {
+      reads.push(dir);
+      return { branch: 'main', commit: `c${reads.length}`, dirty: false };
+    },
+    maxAgeMs: 5000,
+    now: () => clock,
+  });
+
+  assert.equal(cache.get('/a')?.commit, 'c1');
+  clock += 4999;
+  assert.equal(cache.get('/a')?.commit, 'c1', 'reused within maxAgeMs');
+  assert.equal(cache.get('/b')?.commit, 'c2', 'each folder has its own entry');
+  clock += 1;
+  assert.equal(cache.get('/a')?.commit, 'c3', 'read again once maxAgeMs has passed');
+  assert.deepEqual(reads, ['/a', '/b', '/a']);
+});
+
+test('a folder that is not a git repository is not asked again within maxAgeMs', () => {
+  let calls = 0;
+  const cache = new GitInfoCache({ read: () => { calls += 1; return undefined; }, now: () => 0 });
+  assert.equal(cache.get('/plain'), undefined);
+  assert.equal(cache.get('/plain'), undefined);
+  assert.equal(calls, 1);
 });

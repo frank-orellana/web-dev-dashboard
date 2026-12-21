@@ -43,6 +43,7 @@
     "dev-dashboard.schema.json",
     "API.md",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
@@ -52,9 +53,12 @@
     "prepack": "tsc -p tsconfig.build.json && vite build",
     "serve": "node server/standalone.ts",
     "build": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "test:ui": "vite build && playwright test",
+    "smoke:package": "node scripts/smoke-package.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^6.1.2",

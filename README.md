@@ -33,7 +33,9 @@ own code read [AGENTS.md](AGENTS.md).
 
 ## Run it
 
-Node.js 22.18 or newer is needed, because the server runs its TypeScript directly.
+Node.js 22.18 or newer is needed, because the server runs its TypeScript directly. On macOS and Linux the
+dashboard finds servers started outside it with `lsof` (or, on Linux, `ss`) and `ps`; without them it
+still manages the servers it starts itself.
 
 ```sh
 npm install        # once, in the dashboard's folder
@@ -53,6 +55,24 @@ $env:DASHBOARD_ROOT = "C:\path\to\project"; npm run serve   # Windows PowerShell
 
 The browser UI is built into `dist/`. After you change anything under `src/`, run
 `npm run build:app` so the server shows the change.
+
+### Running more than one
+
+A PC has one dashboard by default. Starting it again is safe:
+
+- If a dashboard is already running on the port, the new start adds its folder to that dashboard
+  (as a project it lists) and exits. Open the running dashboard to see the project.
+- If another program holds the port, or `--new` is given, the dashboard starts on the next free port
+  and prints the address.
+- `pnpm dev` never joins another dashboard. It runs on the next free port when the default one is busy.
+
+```sh
+npm run serve -- --new              # a separate dashboard, on the next free port
+npm run serve -- --port 6000        # start from port 6000 instead of DASHBOARD_PORT
+```
+
+Trusted devices, registered projects and network settings are shared by every dashboard of the same
+Windows or macOS user. They live in `~/.web-dev-dashboard/` unless the variables below point elsewhere.
 
 When the managed folder is the dashboard's own folder, the dashboard lists itself as a service. It
 shows as running, with an Open button, because it is the process serving the page. Restart or stop
@@ -242,7 +262,11 @@ const server = http.createServer((req, res) => {
 
 `allowDevice` returns `true` for requests it lets through. For the others it answers and returns
 `false`, so the tool only has to stop there. A request that a browser sends for a page on another host
-gets `403`, even from this PC or a paired device; pages on the same host may use any port. The check reads the same device list as the dashboard,
+gets `403`, even from this PC or a paired device; pages on the same host may use any port. So does
+a request that another site's page makes without opening the tool as a page (an image, a script, a frame
+or a fetch, told by the browser's `Sec-Fetch-*` headers); a link from another site still opens the tool.
+Keep actions that change something on `POST`, `PUT`, `PATCH` or `DELETE`: a link can still open a `GET`
+address. The check reads the same device list as the dashboard,
 so the tool must see the same `DASHBOARD_DEVICES` file, and `DASHBOARD_PORT` must match the dashboard's
 port when that is not the default.
 
@@ -267,8 +291,15 @@ contributor workflow; the instructions above use npm.
 pnpm install
 pnpm dev                                  # the UI with hot reload; set DASHBOARD_ROOT to manage a project
 pnpm test                                 # unit tests (no project needed)
+pnpm test:ui                              # browser tests: builds the UI, then drives it in Chromium
 pnpm build                                # type check
 pnpm build:app                            # build the UI served by the standalone server
+pnpm smoke:package                        # packs the package, installs it in an empty folder, runs its bin
 ```
+
+The first time you run the browser tests, install the browser with `pnpm exec playwright install chromium`
+(on Linux add `--with-deps`). The tests start their own dashboard on port 48391 with data in a temp
+folder, so a dashboard you have open is not touched. Continuous integration runs all of this on Linux,
+Windows and macOS.
 
 The HTTP API is documented in [API.md](API.md).

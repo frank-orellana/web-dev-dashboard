@@ -9,7 +9,7 @@ import { createDashboardApiHandler } from '../server/api.ts';
 import { DeviceStore } from '../server/devices.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
-import { UI_CONTENT_SECURITY_POLICY, writePrivateFile } from '../server/security.ts';
+import { uiCacheControl, UI_CONTENT_SECURITY_POLICY, writePrivateFile } from '../server/security.ts';
 
 test('dashboard API responses carry the base security headers', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-headers-'));
@@ -71,4 +71,12 @@ test('the device store writes its file with owner-only permissions', { skip: pro
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('hashed UI assets are cached for good; the page itself is checked on every visit', () => {
+  assert.equal(uiCacheControl('assets/index-BX12ab.js'), 'public, max-age=31536000, immutable');
+  assert.equal(uiCacheControl('assets/index-9f8e.css'), 'public, max-age=31536000, immutable');
+  assert.equal(uiCacheControl('index.html'), 'no-cache');
+  assert.equal(uiCacheControl('favicon.svg'), 'no-cache');
+  assert.equal(uiCacheControl('notassets/x.js'), 'no-cache');
 });

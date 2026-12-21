@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0 - 2026-12-20
+
+First release.
+
+- A local dashboard for a project's dev, preview, API and tool servers: start, stop and restart them, see
+  their health, and read their logs.
+- A Commands tab for the project's `package.json` scripts, with descriptions and safe one-shot runs.
+- Register other checkouts and worktrees as environments and switch between them.
+- Pair phones and tablets on the same network with a one-time code or QR code. Network access is off until
+  you turn it on in the Devices tab, and HTTPS is optional (the tab can create a certificate for this PC).
+- `dev-dashboard.json` to describe services and scripts, and a JSON schema for it.
+- An HTTP API under `/dashboard-api/` for scripts and AI agents, documented in `API.md`.
+- `web-dev-dashboard/guard` to protect your own tools with the same pairing.
+- Starting the dashboard again joins the one already running instead of starting a second one. `--new`
+  starts a separate dashboard on the next free port.
+- Runs on Windows, Linux and macOS. Tested on Windows and Ubuntu; macOS is covered by CI only.

@@ -28,11 +28,24 @@ function fromAnotherHost(req: IncomingMessage): boolean {
 }
 
 /**
+ * True when a browser says another site asked for this resource without opening it as a page: an image, a
+ * script, a frame or a fetch. Such a request carries no Origin when it is a GET, so `fromAnotherHost` cannot
+ * see it, yet it would still run with this PC's or a paired device's access. Opening a tool from a link on
+ * another site stays allowed, so a link in a chat or a README still works. Browsers that do not send
+ * Sec-Fetch headers are judged by Origin alone.
+ */
+function embeddedByAnotherSite(req: IncomingMessage): boolean {
+  if (req.headers['sec-fetch-site'] !== 'cross-site') return false;
+  const opensPage = req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
+  return !opensPage;
+}
+
+/**
  * True when the request may go on. Otherwise it is answered here: a page is sent to the developer
  * dashboard on the same host to pair (then open the tool again), anything else gets a 401.
  */
 export function allowDevice(req: IncomingMessage, res: ServerResponse, store: DeviceStore = devices): boolean {
-  if (fromAnotherHost(req)) {
+  if (fromAnotherHost(req) || embeddedByAnotherSite(req)) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'cross_site_request' }));
     return false;

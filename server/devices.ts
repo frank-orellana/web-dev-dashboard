@@ -247,7 +247,7 @@ export class DeviceStore {
     const challenge: PairingChallenge = {
       code,
       token,
-      label: label?.trim() || undefined,
+      label: label?.trim().slice(0, MAX_DEVICE_NAME_LENGTH) || undefined,
       expiresAt: now + PAIRING_TTL_MS,
     };
     this.challenges.set(token, challenge);
@@ -300,7 +300,8 @@ export class DeviceStore {
     const rawToken = randomBytes(32).toString('base64url');
     const stored: StoredDevice = {
       id: randomBytes(8).toString('hex'),
-      name: input.name?.trim() || matched.label || 'Trusted Device',
+      // The name comes from the device being paired, so it gets the same limit as a rename.
+      name: input.name?.trim().slice(0, MAX_DEVICE_NAME_LENGTH) || matched.label || 'Trusted Device',
       createdAt: now,
       lastSeenAt: now,
       userAgent: input.userAgent?.slice(0, 160),

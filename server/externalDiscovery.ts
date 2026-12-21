@@ -58,6 +58,28 @@ export function parsePosixLsof(output: string): ListeningEntry[] {
 }
 
 /**
+ * Parses `ss -H -ltnp` output on Linux. It is the fallback for machines without `lsof`, which minimal
+ * installs often lack. Without root, `ss` shows the process only for sockets that belong to the current user.
+ */
+export function parseLinuxSs(output: string): ListeningEntry[] {
+  const byPort = new Map<number, ListeningEntry>();
+  for (const raw of output.split(/\r?\n/)) {
+    // LISTEN 0 4096 127.0.0.1:5190 0.0.0.0:* users:(("node",pid=1234,fd=19))
+    const parts = raw.trim().split(/\s+/);
+    if (parts[0] !== 'LISTEN' || parts.length < 4) continue;
+    const portMatch = /:(\d+)$/.exec(parts[3]);
+    const pidMatch = /pid=(\d+)/.exec(raw);
+    if (!portMatch || !pidMatch) continue;
+    const port = Number(portMatch[1]);
+    const pid = Number(pidMatch[1]);
+    if (port >= 1024 && pid && !byPort.has(port)) {
+      byPort.set(port, { port, pid });
+    }
+  }
+  return [...byPort.values()];
+}
+
+/**
  * Extracts `<title>...</title>` from an HTML snippet.
  */
 export function extractHtmlTitle(html: string): string | undefined {
@@ -146,10 +168,19 @@ export async function listListeningPorts(excludePids: number[] = []): Promise<Li
       await attachWindowsCommandLines(entries);
       return entries;
     }
-    const { stdout } = await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-nP', '-F', 'pn'], {
-      timeout: 2500,
-    });
-    const entries = parsePosixLsof(stdout).filter((e) => !excluded.has(e.pid));
+    let entries: ListeningEntry[];
+    try {
+      const { stdout } = await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-nP', '-F', 'pn'], {
+        timeout: 2500,
+      });
+      entries = parsePosixLsof(stdout);
+    } catch (err) {
+      // lsof is not installed (common on minimal Linux): ss is part of iproute2 and nearly always is.
+      if (process.platform !== 'linux') throw err;
+      const { stdout } = await execFileAsync('ss', ['-H', '-ltnp'], { timeout: 2500 });
+      entries = parseLinuxSs(stdout);
+    }
+    entries = entries.filter((e) => !excluded.has(e.pid));
     await attachPosixCommandLines(entries);
     return entries;
   } catch {

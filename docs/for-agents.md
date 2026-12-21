@@ -27,15 +27,16 @@ If the folder already exists, reuse it and run `git pull` only if the user agree
 
 ## 3. Start the dashboard for the project
 
-Check first whether a dashboard is already running (the default port is 5190; `DASHBOARD_PORT` may
-differ):
+Starting the dashboard is safe to repeat. If one is already running on the port (the default is 5190;
+`DASHBOARD_PORT` may differ), the start adds the project's folder to it and exits. Check first whether one
+is running, to know its address:
 
 ```sh
 curl -s http://127.0.0.1:5190/dashboard-api/health
 ```
 
-- A `200 { "ok": true, ... }` response means a dashboard is running. Use it. Do not start a second one.
-  Check `environments[]` in the response to see which folders it manages.
+- A `200 { "ok": true, ... }` response means a dashboard is running. Use it: `environments[]` lists the
+  folders it manages, and the start below adds the project to it.
 - A connection refusal means none is running. Start one, managing the project:
 
 ```sh
@@ -49,6 +50,8 @@ $env:DASHBOARD_ROOT = "<project>"; npm run serve  # Windows PowerShell
 ```
 
 Run the server in the background or in its own terminal. Do not leave it attached to your own shell.
+If the port is taken by another program, the server starts on the next free port and prints it. Use that
+address for every later request. Add `-- --new` to start a separate dashboard even when one is running.
 
 ## 4. Read what the dashboard already sees
 

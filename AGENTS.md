@@ -7,6 +7,8 @@ and how to use it; this file says how to change it.
 
 - `server/`: Node side. Runs TypeScript directly (no build step).
   - `standalone.ts`: the `serve` entry point (port 5190 by default).
+  - `launch.ts`: decides how a start behaves. Joins a dashboard already on the port (over its HTTP API),
+    or picks a free port. Used by `standalone.ts` and `vite.config.ts`. Checks ports on both `127.0.0.1` and `0.0.0.0`.
   - `api.ts`: the `/dashboard-api/*` handler, shared by `standalone.ts` and the Vite dev middleware.
   - `processManager.ts`: `DashboardManager`. Starts and stops processes, probes health, computes service state.
   - `discovery.ts`: reads a project's `package.json` and `dev-dashboard.json` into services and scripts.
@@ -22,7 +24,11 @@ and how to use it; this file says how to change it.
 - `src/`: Vue 3 UI. One component per view in `src/components/`.
   - `src/i18n/locales/en.ts` and `es.ts` must have the same keys. `es` is typed from `en`, so a missing key fails `pnpm build`.
 - `vite.config.ts`: the dev server, which also runs the dashboard API as middleware.
-- `test/`: `node:test` files, one per module.
+- `test/`: `node:test` files, one per module. `test/standalone.test.ts` runs the real server as a process.
+- `e2e/`: Playwright browser tests (`pnpm test:ui`) with `playwright.config.ts` at the root. `e2e/serve.ts` starts
+  the real server on throwaway data (port 48391), so tests never touch `~/.web-dev-dashboard/`.
+- `scripts/smoke-package.mjs`: packs the package, installs it in an empty folder and runs its bin.
+- `.github/workflows/ci.yml`: tests on Linux, Windows and macOS; browser tests and the package check on Linux and Windows.
 - `API.md`: HTTP API reference. `dev-dashboard.schema.json`: the `dev-dashboard.json` schema.
 - `dist/`: built UI. Git-ignored; `pnpm serve` serves it.
 - `lib/`: compiled server for the published package. Git-ignored; `pnpm build:lib` writes it. `bin` and
@@ -36,6 +42,8 @@ pnpm install
 pnpm dev            # UI with hot reload; the dashboard runs inside Vite
 pnpm serve          # standalone dashboard on DASHBOARD_PORT (default 5190)
 pnpm test           # unit tests; no project needed
+pnpm test:ui        # browser tests (builds dist/ first); needs `pnpm exec playwright install chromium` once
+pnpm smoke:package  # npm pack, install the tarball in an empty folder, run its bin
 pnpm build          # type check only (vue-tsc and tsc), does not bundle
 pnpm build:app      # rebuilds dist/; needed before `pnpm serve` shows UI changes
 pnpm build:lib      # compiles server/ to lib/ for the published package
@@ -90,14 +98,15 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
 
 1. `pnpm test`
 2. `pnpm build`
-3. `pnpm build:app` if anything under `src/` changed.
-   If you changed `package.json`, `bin`, `exports` or the server's files, also run `npm pack` and
-   install the tarball in an empty folder. Run its `web-dev-dashboard` bin there: the source tree
-   alone does not show whether the published package works.
+3. `pnpm test:ui` if anything under `src/` or the API changed. It builds the UI itself.
+   If you changed `package.json`, `bin`, `exports` or the server's files, also run `pnpm smoke:package`:
+   the source tree alone does not show whether the published package works.
 4. For server behavior, run `pnpm serve` on a spare port and query `/dashboard-api/services` or
    `/dashboard-api/state`.
 
-Unit tests do not cover the UI. If you did not open the UI, say so in your summary.
+The browser tests cover the pages with network access off. They do not cover the pairing form (it appears only
+with network access on), the pairing screen on another device, or the layout. If you did not look at the UI
+yourself, say so in your summary.
 
 ## Git
 

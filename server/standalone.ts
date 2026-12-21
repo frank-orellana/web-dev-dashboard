@@ -5,14 +5,16 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
-import { dirname, extname, resolve, sep, join } from 'node:path';
+import { dirname, extname, relative, resolve, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AccessController, validateTls } from './access.ts';
 import { createDashboardApiHandler } from './api.ts';
 import { DeviceStore, getLanUrls } from './devices.ts';
+import { findRunningDashboard, joinDashboard, parseLaunchArgs, planLaunch } from './launch.ts';
+import type { JoinResult, LaunchArgs, RunningDashboard } from './launch.ts';
 import { DashboardManager } from './processManager.ts';
 import { EnvironmentStore } from './store.ts';
-import { setBaseHeaders, UI_CONTENT_SECURITY_POLICY } from './security.ts';
+import { setBaseHeaders, uiCacheControl, UI_CONTENT_SECURITY_POLICY } from './security.ts';
 
 /**
  * The folder that holds package.json. It is one level up from server/ in the repository, and two
@@ -33,7 +35,8 @@ const selfScript = fileURLToPath(import.meta.url);
 const distDir = resolve(dashboardDir, 'dist');
 // The workspace the dashboard manages: DASHBOARD_ROOT, or the folder it was started from.
 const defaultRepoRoot = resolve(process.env.DASHBOARD_ROOT || process.cwd());
-const PORT = Number(process.env.DASHBOARD_PORT || process.env.PORT) || 5190;
+// The port to start from. The port actually used is chosen below, after the arguments are read.
+const startPort = Number(process.env.DASHBOARD_PORT || process.env.PORT) || 5190;
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -62,6 +65,47 @@ if (running.tls) {
   }
 }
 
+// One dashboard per PC by default: join the one already on this port, or start on a free port.
+// `--new` starts a separate dashboard; `--port <n>` changes the port to start from.
+let launchArgs: LaunchArgs;
+try {
+  launchArgs = parseLaunchArgs(process.argv.slice(2));
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
+const planned = await planLaunch({
+  startPort: launchArgs.port ?? startPort,
+  folder: defaultRepoRoot,
+  forceNew: launchArgs.forceNew,
+}).catch((err: unknown) => {
+  console.error(`Cannot start the dashboard: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});
+
+/** Prints where the running dashboard is, and that this folder is now in it. */
+function reportJoin(dashboard: RunningDashboard, join: JoinResult): void {
+  console.log(`A dashboard is already running at ${dashboard.protocol}://localhost:${dashboard.port}.`);
+  console.log(
+    join.registered
+      ? `Added ${defaultRepoRoot} to it as "${join.name}".`
+      : `${defaultRepoRoot} is already in it as "${join.name}".`,
+  );
+  console.log('Open it to see this project. Use --new to run a separate dashboard on another port.');
+}
+
+if (planned.kind === 'join') {
+  reportJoin(planned.dashboard, planned.join);
+  process.exit(0);
+}
+
+const PORT = planned.port;
+// Child processes started from the dashboard inherit this, and so do tools that read it.
+process.env.DASHBOARD_PORT = String(PORT);
+if (PORT !== planned.requestedPort) {
+  console.log(`Port ${planned.requestedPort} is in use. Starting a separate dashboard on port ${PORT}.`);
+}
+
 const store = new EnvironmentStore(defaultRepoRoot);
 const devices = new DeviceStore();
 const manager = new DashboardManager(store, { self: { root: dashboardDir, port: PORT, protocol: running.protocol } });
@@ -72,7 +116,8 @@ const restartSelf = async () => {
   console.log('Restarting the dev dashboard...');
   await new Promise<void>((done) => server.close(() => done()));
   await manager.dispose();
-  const child = spawn(process.execPath, [selfScript], {
+  // The arguments are passed on, so a `--new` dashboard restarts as a separate one.
+  const child = spawn(process.execPath, [selfScript, ...process.argv.slice(2)], {
     cwd: process.cwd(),
     env: process.env,
     detached: true,
@@ -124,6 +169,7 @@ const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse
 
   const ext = extname(filePath);
   res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
+  res.setHeader('Cache-Control', uiCacheControl(relative(distDir, filePath).split(sep).join('/')));
   createReadStream(filePath)
     .on('error', () => { if (!res.headersSent) res.statusCode = 500; res.end(); })
     .pipe(res);
@@ -135,6 +181,27 @@ server = running.tls
       handleRequest,
     )
   : http.createServer(handleRequest);
+
+// Another instance can take the port between the check above and this listen (two starts at once).
+// Then this one joins that dashboard, or reports the port as used by another program.
+server.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code !== 'EADDRINUSE') {
+    console.error(`Cannot listen on port ${PORT}: ${err.message}`);
+    process.exit(1);
+  }
+  void (async () => {
+    const dashboard = launchArgs.forceNew ? undefined : await findRunningDashboard(PORT);
+    if (dashboard) {
+      const join = await joinDashboard(dashboard, defaultRepoRoot).catch(() => undefined);
+      if (join) {
+        reportJoin(dashboard, join);
+        process.exit(0);
+      }
+    }
+    console.error(`Port ${PORT} was taken by another program while starting. Run again with --port <number>.`);
+    process.exit(1);
+  })();
+});
 
 server.listen(PORT, running.host, () => {
   console.log(`Developer dashboard listening at ${running.protocol}://localhost:${PORT}`);

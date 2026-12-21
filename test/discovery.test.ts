@@ -15,6 +15,7 @@ import {
   classifyExternalOrigin,
   extractHtmlTitle,
   matchesCommandLine,
+  parseLinuxSs,
   parsePosixLsof,
   parseWindowsNetstat,
 } from '../server/externalDiscovery.ts';
@@ -282,4 +283,21 @@ test('dashboardTitle: a title in dev-dashboard.json replaces the default, trimme
     long.cleanup();
     notText.cleanup();
   }
+});
+
+test('parseLinuxSs reads listening ports and pids from ss output, and skips what it cannot attribute', () => {
+  const ss = [
+    'LISTEN 0 4096 127.0.0.1:5190 0.0.0.0:* users:(("node",pid=1234,fd=19))',
+    'LISTEN 0 511 *:8787 *:* users:(("node",pid=9001,fd=22),("node",pid=9002,fd=22))',
+    'LISTEN 0 4096 [::1]:5300 [::]:* users:(("vite",pid=777,fd=5))',
+    // A system service on a low port, and a socket of another user (no users: column): both skipped.
+    'LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=300,fd=14))',
+    'LISTEN 0 128 0.0.0.0:3000 0.0.0.0:*',
+  ].join('\n');
+  assert.deepEqual(parseLinuxSs(ss), [
+    { port: 5190, pid: 1234 },
+    { port: 8787, pid: 9001 },
+    { port: 5300, pid: 777 },
+  ]);
+  assert.deepEqual(parseLinuxSs(''), []);
 });

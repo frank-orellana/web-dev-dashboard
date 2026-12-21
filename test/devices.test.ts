@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createDashboardApiHandler } from '../server/api.ts';
-import { DEVICE_COOKIE_NAME, DeviceStore, isLocalAddress, parseCookie } from '../server/devices.ts';
+import { DEVICE_COOKIE_NAME, DeviceStore, isLocalAddress, MAX_DEVICE_NAME_LENGTH, parseCookie } from '../server/devices.ts';
 import { allowDevice } from '../server/guard.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
@@ -218,6 +218,21 @@ test('parseCookie and allowDevice handle malformed Cookie and Host headers witho
     assert.equal(ok2, false);
     assert.equal(res2.state.status, 302);
     assert.equal(res2.state.headers.Location, 'http://localhost:5190/');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a name sent while pairing is cut to the same length as a rename', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-dev-name-'));
+  try {
+    const store = new DeviceStore(join(root, 'devices.json'));
+    const long = 'x'.repeat(MAX_DEVICE_NAME_LENGTH * 100);
+    const { device } = store.redeemPairing({ code: store.createPairingChallenge().code, name: long });
+    assert.equal(device.name.length, MAX_DEVICE_NAME_LENGTH);
+    const labelled = store.createPairingChallenge(long);
+    assert.equal(labelled.label?.length, MAX_DEVICE_NAME_LENGTH);
+    assert.equal(store.redeemPairing({ code: labelled.code }).device.name.length, MAX_DEVICE_NAME_LENGTH);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

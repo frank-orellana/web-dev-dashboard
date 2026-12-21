@@ -9,5 +9,5 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["vite.config.ts", "server/**/*.ts", "test/**/*.ts"]
+  "include": ["vite.config.ts", "playwright.config.ts", "server/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"]
 }
