@@ -11,6 +11,7 @@ First release.
 - Pair phones and tablets on the same network with a one-time code or QR code. Network access is off until
   you turn it on in the Devices tab, and HTTPS is optional (the tab can create a certificate for this PC).
 - Paired devices are named after their browser, can log out, and return to the pairing screen when revoked.
+- With HTTPS on, `http://` links to the dashboard are sent on to `https://`.
 - `dev-dashboard.json` to describe services and scripts, and a JSON schema for it.
 - An HTTP API under `/dashboard-api/` for scripts and AI agents, documented in `API.md`.
 - `web-dev-dashboard/guard` to protect your own tools with the same pairing.

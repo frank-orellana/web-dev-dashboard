@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import type net from 'node:net';
 import { dirname, extname, relative, resolve, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AccessController, validateTls } from './access.ts';
@@ -14,6 +15,7 @@ import { findRunningDashboard, joinDashboard, parseLaunchArgs, planLaunch } from
 import type { JoinResult, LaunchArgs, RunningDashboard } from './launch.ts';
 import { DashboardManager } from './processManager.ts';
 import { EnvironmentStore } from './store.ts';
+import { createTlsFront } from './tlsFront.ts';
 import { setBaseHeaders, uiCacheControl, UI_CONTENT_SECURITY_POLICY } from './security.ts';
 
 /**
@@ -155,7 +157,7 @@ const restartSelf = async () => {
   // Open event streams never end by themselves, so close() alone would wait for them forever.
   await new Promise<void>((done) => {
     server.close(() => done());
-    server.closeAllConnections();
+    closeAllConnections();
   });
   const failure = await startReplacement();
   if (failure === undefined) {
@@ -217,12 +219,18 @@ const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse
     .pipe(res);
 };
 
-const server: http.Server | https.Server = running.tls
-  ? https.createServer(
-      { cert: readFileSync(running.tls.certFile), key: readFileSync(running.tls.keyFile) },
-      handleRequest,
+// With HTTPS, the same port sends plain HTTP requests on to HTTPS.
+const front = running.tls
+  ? createTlsFront(
+      https.createServer(
+        { cert: readFileSync(running.tls.certFile), key: readFileSync(running.tls.keyFile) },
+        handleRequest,
+      ),
     )
-  : http.createServer(handleRequest);
+  : undefined;
+const plain = front ? undefined : http.createServer(handleRequest);
+const server: net.Server = front?.server ?? plain!;
+const closeAllConnections = () => (front ?? plain!).closeAllConnections();
 
 // Another instance can take the port between the check above and this listen (two starts at once).
 // Then this one joins that dashboard, or reports the port as used by another program.

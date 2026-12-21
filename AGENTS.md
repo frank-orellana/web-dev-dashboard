@@ -10,6 +10,8 @@ and how to use it; this file says how to change it.
   - `launch.ts`: decides how a start behaves. Joins a dashboard already on the port (over its HTTP API),
     or picks a free port. Used by `standalone.ts` and `vite.config.ts`. Checks ports on both `127.0.0.1` and `0.0.0.0`.
   - `api.ts`: the `/dashboard-api/*` handler, shared by `standalone.ts` and the Vite dev middleware.
+  - `tlsFront.ts`: with HTTPS, answers plain HTTP on the same port with a redirect. `fileCache.ts`: files read on
+    every request or snapshot, parsed again only when they change.
   - `processManager.ts`: `DashboardManager`. Starts and stops processes, probes health, computes service state.
   - `discovery.ts`: reads a project's `package.json` and `dev-dashboard.json` into services and scripts.
   - `recognize.ts`: describes a script from the command it runs (a table of known programs).

@@ -155,6 +155,9 @@ constant time. The dashboard API accepts only the dashboard token, and the guard
 token. A device whose expiry has passed is refused even if its token is still in the browser. The last-seen time is saved at most once a minute, so it
 can trail the real time by up to a minute.
 
+With HTTPS on, the same port sends `http://` requests on to `https://`, so old links and bookmarks keep
+working.
+
 A paired device can end its own access with **Log out**. A device that is revoked or expires goes back to
 the pairing screen. Turning HTTPS on or off changes the dashboard's address, so devices have to pair again.
 
