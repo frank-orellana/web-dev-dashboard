@@ -261,6 +261,8 @@ export const en = {
     restartNeeded: 'Restart the dashboard to apply these settings.',
     restartNow: 'Restart dashboard',
     restartingNow: 'Restarting…',
+    httpWarning:
+      'This network address uses plain HTTP. Pairing codes and device tokens travel unencrypted, so anyone who can watch this network could copy one and control this computer. Turn on HTTPS in Network access above, or pair only on a network you trust.',
     lanOffHint: 'Turn on network access above to pair a phone or tablet.',
     hostOnly: 'Devices are managed on the computer that runs the dashboard. You can see the list here.',
   },
@@ -274,6 +276,8 @@ export const en = {
     submit: 'Trust This Device',
     submitting: 'Pairing…',
     autoPairing: 'Pairing this device…',
+    pausedAfterWrongCodes: (minutes: number) =>
+      `Pairing is paused for about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} because too many wrong codes were entered. The limit protects the codes, and it counts attempts from every device. Wait, then enter the code again, or generate a new one on the host.`,
     trustWarning:
       'Warning: once you trust this device, it can run commands on this computer, with the same account this dashboard runs under. Trust only devices you own.',
   },

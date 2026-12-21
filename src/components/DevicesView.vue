@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import QRCode from 'qrcode';
 import type {
   AccessView,
-  CreatedCertificate,
   EffectiveAccess,
   NetworkInfo,
   PairingChallenge,
@@ -425,6 +424,7 @@ onUnmounted(() => {
 
     <div v-if="network?.lanEnabled" class="card">
       <h3>{{ t.devices.lanTitle }}</h3>
+      <div v-if="network.protocol === 'http'" class="banner warn">{{ t.devices.httpWarning }}</div>
       <p v-if="!network.lanUrls.length" class="small muted">{{ t.devices.lanEmpty }}</p>
       <div v-else class="stack" style="gap: 8px">
         <div v-for="url in network.lanUrls" :key="url" class="row">

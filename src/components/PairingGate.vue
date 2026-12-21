@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { dashboardApi } from '../api.ts';
+import { ApiError, dashboardApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
 
 const props = defineProps<{
@@ -23,7 +23,12 @@ async function redeem(payload: { code?: string; token?: string; name?: string })
     await dashboardApi.pairDevice(payload);
     emit('paired');
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value =
+      err instanceof ApiError && err.code === 'too_many_attempts'
+        ? t.pairing.pausedAfterWrongCodes(Math.ceil((err.retryAfter ?? 600) / 60))
+        : err instanceof Error
+          ? err.message
+          : String(err);
   } finally {
     submitting.value = false;
   }

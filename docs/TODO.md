@@ -1,8 +1,8 @@
 # TODO
 
-Open items from the December 2026 audit (performance, security, good practices) that were not fixed
-in code. Fixed items are in the pull requests of that audit. A paired device is trusted like this PC
-(see the threat model in AGENTS.md), so what a paired device can already do is not listed.
+Open items from the December 2026 audit (performance, security, good practices) that are not fixed in code.
+A paired device is trusted like this PC (see the threat model in AGENTS.md), so what a paired device can
+already do is not listed. Items that now have a warning in the UI or the README say so.
 
 ## Security
 
@@ -10,22 +10,12 @@ in code. Fixed items are in the pull requests of that audit. A paired device is 
   its device token to any web server it opens on this PC's address, not only to the dashboard and the
   tools that use `web-dev-dashboard/guard`. A dev server of some other project, or a package's script
   that serves a page, could log the token and then use the dashboard as a paired device (start
-  servers, run scripts). Ideas: a separate token per tool, or tools that check the token by asking the
-  dashboard instead of receiving the dashboard's own token.
-- **Plain HTTP on the network sends pairing codes and device tokens in the clear.** Anyone on the same
-  Wi-Fi who can watch traffic can copy a device token. HTTPS is available in the Devices tab; consider
-  warning in that tab while network access is on without HTTPS.
+  servers, run scripts). *Warned in the README ("What the guard does not cover").* Ideas for a fix: a
+  separate token per tool, or tools that check the token by asking the dashboard instead of receiving
+  the dashboard's own token.
 - **Pages on any port of this PC count as the same site.** The dashboard API checks the full origin,
   but the guard lets a page on another port of the same host call a tool (that is how a dev server
-  calls its API). Any other local web server is trusted the same way. Document it in the README, or
-  let a tool list the origins it accepts.
-- **One person on the network can lock out pairing for everyone.** After 30 wrong codes in 10 minutes
-  from any addresses, all pairing stops for 10 minutes. That limit protects the six-digit codes, so it
-  should stay; the Devices tab could say why pairing is refused.
-- **A tool behind a proxy looks local.** If a dev server proxies requests to a tool that uses the guard
-  and rewrites `Host` to `localhost` (Vite's `changeOrigin`), every proxied request comes from
-  127.0.0.1 with a local `Host`, and the guard lets it in without pairing. Say in the README that the
-  guard must run in the server that faces the network.
+  calls its API). *Documented in the README.* A fix would let a tool list the origins it accepts.
 - **Error messages are sent back as they are.** `api.ts` answers any thrown error with its message,
   which can include local paths. Paired devices may see paths anyway, so this is low priority.
 
@@ -44,12 +34,9 @@ in code. Fixed items are in the pull requests of that audit. A paired device is 
 
 ## Good practices
 
-- **`test/git-info.test.ts` can fail where git skips the clean filter.** Its own first check (that plain
-  `git status` runs a repository's clean filter after a file's time stamp changes) did not hold in one
-  Linux container with git 2.43, though it passes in CI on Ubuntu and Windows. Make that check skip the
-  test instead of failing it when the trap does not fire.
 - **The pairing screens are tested only by hand.** The browser tests (`pnpm test:ui`) cover the main pages
   with network access off. The pairing form (it appears only with network access on) and
   `PairingGate.vue` on another device are not covered. Before relying on them, test pairing from a phone
   over HTTP and HTTPS, revoking it, and an expired device.
-- **No lint or format check.** Add one to CI once the code style is settled.
+- **No formatter.** ESLint runs in CI (`pnpm lint`) and finds errors, but nothing fixes layout. Add a
+  formatter if the code style starts to drift.

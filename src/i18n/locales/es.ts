@@ -263,6 +263,8 @@ export const es: DashboardMessages = {
     restartNeeded: 'Reinicia el panel para aplicar estos ajustes.',
     restartNow: 'Reiniciar panel',
     restartingNow: 'Reiniciando…',
+    httpWarning:
+      'Esta dirección de red usa HTTP sin cifrar. Los códigos de emparejamiento y los tokens de dispositivo viajan sin cifrar, así que cualquiera que pueda observar esta red podría copiar uno y controlar este equipo. Activa HTTPS en Acceso a la red arriba, o empareja solo en una red de confianza.',
     lanOffHint: 'Activa el acceso a la red arriba para emparejar un teléfono o una tableta.',
     hostOnly: 'Los dispositivos se gestionan en el equipo que ejecuta el panel. Aquí puedes ver la lista.',
   },
@@ -276,6 +278,8 @@ export const es: DashboardMessages = {
     submit: 'Confiar en Este Dispositivo',
     submitting: 'Emparejando…',
     autoPairing: 'Emparejando dispositivo…',
+    pausedAfterWrongCodes: (minutes: number) =>
+      `El emparejamiento está en pausa unos ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'} porque se ingresaron demasiados códigos incorrectos. El límite protege los códigos y cuenta los intentos de todos los dispositivos. Espera y vuelve a ingresar el código, o genera uno nuevo en el equipo anfitrión.`,
     trustWarning:
       'Advertencia: una vez que confíes en este dispositivo, podrá ejecutar comandos en este equipo, con la misma cuenta con la que se ejecuta este panel. Confía solo en dispositivos tuyos.',
   },

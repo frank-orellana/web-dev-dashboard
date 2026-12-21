@@ -12,6 +12,22 @@ import type {
   TrustedDeviceInfo,
 } from '../server/types.ts';
 
+/** A refused or failed request: `code` is the server's short name for the reason, when it sent one. */
+export class ApiError extends Error {
+  status: number;
+  code: string | undefined;
+  /** Seconds the server asks the client to wait, from Retry-After. */
+  retryAfter: number | undefined;
+
+  constructor(message: string, status: number, code?: string, retryAfter?: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/dashboard-api${path}`, {
     ...init,
@@ -20,9 +36,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string } & T;
   if (!res.ok) {
-    throw new Error(data.error || `HTTP ${res.status}`);
+    const retryAfter = Number(res.headers.get('Retry-After'));
+    throw new ApiError(
+      data.message || data.error || `HTTP ${res.status}`,
+      res.status,
+      data.error,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+    );
   }
   return data;
 }

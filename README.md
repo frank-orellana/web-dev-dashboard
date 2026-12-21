@@ -233,8 +233,14 @@ Policy for the UI.
 
 **Pairing.** A pairing code is six digits, works once, and expires after five minutes. After five
 failed attempts from one address, or thirty in total within ten minutes, pairing is refused for ten
-minutes. Device secrets are stored only as SHA-256 hashes. Revoking a device also closes its open
-connections.
+minutes. Anyone on the network can use up those attempts and so pause pairing for everyone for ten
+minutes; the pairing screen says why it was refused. Device secrets are stored only as SHA-256 hashes.
+Revoking a device also closes its open connections.
+
+**Plain HTTP on a network.** Without HTTPS, pairing codes and device tokens travel unencrypted, and
+anyone who can watch the network could copy a token and use the dashboard as that device. The Devices tab
+warns about this while network access is on over HTTP. Turn on HTTPS, or pair only on a network you
+trust.
 
 **Folders you only look at.** To show a folder's branch and changes, the dashboard runs `git` with the
 folder's own fsmonitor, hooks and filters turned off. Edits inside submodules are not shown.
@@ -270,6 +276,21 @@ address. The check reads the same device list as the dashboard,
 so the tool must see the same `DASHBOARD_DEVICES` file, and `DASHBOARD_PORT` must match the dashboard's
 port when that is not the default.
 
+**What the guard does not cover**
+
+- **The device cookie reaches every server on this PC's address.** Cookies ignore ports, so a paired
+  phone sends its device token to any web server it opens on this PC's address, not only to the dashboard
+  and the tools that use the guard. A server that is not yours, such as a dev server of another project,
+  could log the token and then use the dashboard as a paired device. Pair a phone only while you trust
+  everything that serves pages on this PC, and revoke a device you no longer use.
+- **Pages on any port of this PC count as the same site.** The dashboard checks the full origin, but the
+  guard lets a page on another port of the same host call a tool, which is how a dev server calls its API.
+  Any other local web server is trusted the same way.
+- **A proxy in front of a tool can make every request look local.** If a dev server proxies requests to a
+  tool that uses the guard and rewrites `Host` to `localhost` (Vite's `changeOrigin` does), every proxied
+  request arrives from 127.0.0.1 with a local `Host`, and the guard lets it in without pairing. Use the
+  guard in the server that faces the network.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -290,6 +311,7 @@ contributor workflow; the instructions above use npm.
 ```sh
 pnpm install
 pnpm dev                                  # the UI with hot reload; set DASHBOARD_ROOT to manage a project
+pnpm lint                                 # ESLint for the TypeScript and the Vue components
 pnpm test                                 # unit tests (no project needed)
 pnpm test:ui                              # browser tests: builds the UI, then drives it in Chromium
 pnpm build                                # type check
