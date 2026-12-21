@@ -16,8 +16,9 @@ Before starting a dev server, preview server, local API, or tool app yourself:
 - **Localhost (`127.0.0.1`, `::1`):** always authorized without a token, when the request also names a local host (`localhost`, `127.0.0.1` or `[::1]`) in its `Host` header.
 - **The dashboard listens on `127.0.0.1` by default.** Other devices can reach it only after network access is turned on in the `Devices` tab (or `DASHBOARD_HOST` is set) and the dashboard restarts. HTTPS is optional; see [Network access](#network-access).
 - **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /dashboard-api/devices/challenge`). The `Devices` tab also shows the same pairing link as a QR code (`http://<lan-address>:<port>/?pair=<token>`, or `https://` when HTTPS is on), which pairs a phone when scanned:
-  - `POST /dashboard-api/devices/pair` with `{ "code": "123456", "name": "My Agent" }` sets an `HttpOnly` cookie for browsers **and** returns `{ "ok": true, "device": {...}, "token": "<raw-token>" }` once.
-  - Non-browser clients send `Authorization: Bearer <raw-token>` on every subsequent request.
+  - `POST /dashboard-api/devices/pair` with `{ "code": "123456", "name": "My Agent" }` returns `{ "ok": true, "device": {...}, "token": "<dashboard-token>", "toolToken": "<tool-token>" }` once, and sets the tool token as an `HttpOnly` cookie (`web_dev_dashboard_tool`).
+  - Every request to `/dashboard-api/*` sends `Authorization: Bearer <dashboard-token>`. The dashboard page keeps the token in local storage; scripts and agents keep it themselves. The API refuses the cookie and the tool token.
+  - The tool token is for tools protected by `web-dev-dashboard/guard`, which accept it as that cookie or as a Bearer header. The guard refuses the dashboard token.
   - The cookie's `Max-Age` matches the device's lifetime: it is set at pairing time, and a year when the device never expires. The server checks the expiry on every request, so a stale cookie still ends at `expiresAt`.
   - A device past its `expiresAt` is refused like an unknown one. It stays listed with `expired: true` until it is renewed with `PATCH /dashboard-api/devices/:id` or revoked.
   - Unauthenticated remote requests receive `401 { "error": "untrusted_device", "pairingRequired": true }`.
@@ -60,7 +61,7 @@ Network access settings are saved in `DASHBOARD_ACCESS` (default `~/.web-dev-das
 
 Restart the dashboard with `POST /dashboard-api/dashboard/restart` to apply a change. `GET /dashboard-api/state` and `GET /dashboard-api/devices` report the network as `network: { port, lanUrls, lanEnabled, protocol, isLocalClient, currentDeviceId }`. `lanUrls` is empty unless network access is on, and `protocol` is `https` when HTTPS is on.
 
-With HTTPS on, the pairing cookie gets the `Secure` attribute, so browsers send it only over HTTPS.
+With HTTPS on, the tool cookie gets the `Secure` attribute, so browsers send it only over HTTPS.
 
 ### Logs, scripts & dashboard lifecycle
 

@@ -85,7 +85,7 @@ export const es: DashboardMessages = {
     envSwitch: 'Establece este entorno como activo en Apps y Comandos.',
     envRemove: 'Quita esta carpeta del panel (no borra archivos en disco).',
     devThisDevice: 'El navegador que estás usando ahora mismo.',
-    devRevoke: 'Revoca de inmediato la cookie de confianza de este dispositivo.',
+    devRevoke: 'Revoca de inmediato el acceso de confianza de este dispositivo.',
     logClear: 'Limpia las líneas almacenadas en este panel.',
     logCopy: 'Copia las líneas visibles al portapapeles.',
     logClose: 'Cierra el panel de registros (los procesos siguen ejecutándose).',

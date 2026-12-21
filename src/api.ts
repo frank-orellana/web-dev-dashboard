@@ -12,6 +12,41 @@ import type {
   TrustedDeviceInfo,
 } from '../server/types.ts';
 
+const TOKEN_KEY = 'web-dev-dashboard-token';
+
+/**
+ * The dashboard token of a paired device. It lives in this page's own storage, which belongs to this address
+ * and port only, and is sent as a header. A cookie would also go to every other server on the same address.
+ */
+function readToken(): string | undefined {
+  try {
+    return globalThis.localStorage?.getItem(TOKEN_KEY) ?? undefined;
+  } catch {
+    return undefined; // storage is blocked
+  }
+}
+
+function saveToken(token: string): void {
+  try {
+    globalThis.localStorage?.setItem(TOKEN_KEY, token);
+  } catch {
+    // storage is blocked: the device has to pair again on the next visit
+  }
+}
+
+export function forgetToken(): void {
+  try {
+    globalThis.localStorage?.removeItem(TOKEN_KEY);
+  } catch {
+    // nothing to forget
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const token = readToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 /** A refused or failed request: `code` is the server's short name for the reason, when it sent one. */
 export class ApiError extends Error {
   status: number;
@@ -33,10 +68,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders(),
       ...(init?.headers ?? {}),
     },
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string } & T;
+  // The server no longer trusts this token (revoked or expired), so it is not kept.
+  if (res.status === 401 && data.error === 'untrusted_device') forgetToken();
   if (!res.ok) {
     const retryAfter = Number(res.headers.get('Retry-After'));
     throw new ApiError(
@@ -50,23 +88,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const dashboardApi = {
-  getAuthStatus(): Promise<{
+  async getAuthStatus(): Promise<{
     authenticated: boolean;
     isLocal: boolean;
     device?: TrustedDeviceInfo;
   }> {
-    return request('/auth/status');
+    const status = await request<{ authenticated: boolean; isLocal: boolean; device?: TrustedDeviceInfo }>('/auth/status');
+    if (!status.authenticated) forgetToken();
+    return status;
   },
 
-  pairDevice(input: {
+  async pairDevice(input: {
     code?: string;
     token?: string;
     name?: string;
   }): Promise<{ ok: boolean; device: TrustedDeviceInfo }> {
-    return request('/devices/pair', {
+    const paired = await request<{ ok: boolean; device: TrustedDeviceInfo; token: string }>('/devices/pair', {
       method: 'POST',
       body: JSON.stringify(input),
     });
+    saveToken(paired.token);
+    return { ok: paired.ok, device: paired.device };
   },
 
   getDevices(): Promise<{
@@ -215,12 +257,19 @@ export const dashboardApi = {
     onLog: (key: string, entry: LogEntry) => void;
     onConnectionChange?: (connected: boolean) => void;
   }): () => void {
-    const es = new EventSource('/dashboard-api/events');
-    es.onopen = () => handlers.onConnectionChange?.(true);
-    es.onerror = () => handlers.onConnectionChange?.(false);
-    es.onmessage = (ev) => {
+    // A fetch stream, not EventSource: EventSource cannot send the Authorization header.
+    const controller = new AbortController();
+    let stopped = false;
+
+    const handleFrame = (frame: string) => {
+      const data = frame
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).replace(/^ /, ''))
+        .join('\n');
+      if (!data) return; // a comment such as the heartbeat
       try {
-        const msg = JSON.parse(ev.data) as
+        const msg = JSON.parse(data) as
           | { type: 'state'; state: DashboardStateSnapshot }
           | { type: 'log'; key: string; entry: LogEntry };
         if (msg.type === 'state') handlers.onState(msg.state);
@@ -229,6 +278,52 @@ export const dashboardApi = {
         // ignore malformed frames
       }
     };
-    return () => es.close();
+
+    const pause = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        controller.signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+
+    void (async () => {
+      let delay = 1000;
+      while (!stopped) {
+        try {
+          const res = await fetch('/dashboard-api/events', {
+            headers: authHeaders(),
+            signal: controller.signal,
+          });
+          if (res.status === 401) forgetToken();
+          if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+          handlers.onConnectionChange?.(true);
+          delay = 1000;
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split(/\r?\n\r?\n/);
+            buffer = frames.pop() ?? '';
+            for (const frame of frames) handleFrame(frame);
+          }
+        } catch {
+          // the connection dropped or was refused: try again below
+        }
+        if (stopped) break;
+        handlers.onConnectionChange?.(false);
+        await pause(delay);
+        delay = Math.min(delay * 2, 10_000);
+      }
+    })();
+
+    return () => {
+      stopped = true;
+      controller.abort();
+    };
   },
 };

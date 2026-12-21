@@ -13,6 +13,8 @@ First release.
 - `dev-dashboard.json` to describe services and scripts, and a JSON schema for it.
 - An HTTP API under `/dashboard-api/` for scripts and AI agents, documented in `API.md`.
 - `web-dev-dashboard/guard` to protect your own tools with the same pairing.
+- A paired device holds two tokens: one for the dashboard (kept in the page, never sent to other servers on
+  the same address) and one for guarded tools (a cookie, which opens nothing in the dashboard).
 - Starting the dashboard again joins the one already running instead of starting a second one. `--new`
   starts a separate dashboard on the next free port.
 - Runs on Windows, Linux and macOS. Tested on Windows and Ubuntu; macOS is covered by CI only.

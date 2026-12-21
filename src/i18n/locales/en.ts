@@ -83,7 +83,7 @@ export const en = {
     envSwitch: 'Make this the active environment in Apps & Commands.',
     envRemove: 'Unregister this folder from the dashboard (does not delete any files).',
     devThisDevice: 'The browser you are currently using.',
-    devRevoke: 'Immediately revoke this device\'s trusted cookie.',
+    devRevoke: 'Immediately revoke this device\'s trusted access.',
     logClear: 'Clear buffered log lines from this drawer.',
     logCopy: 'Copy the visible log lines to the clipboard.',
     logClose: 'Close the log drawer (running processes keep running).',

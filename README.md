@@ -120,8 +120,8 @@ Both settings are saved in `access.json` in `~/.web-dev-dashboard/`, or the path
 button when a restart is needed. Environment variables override the saved settings (see
 [Environment variables](#environment-variables)), and the card says so when one does.
 
-Use HTTPS whenever devices other than this PC will connect. Over plain HTTP, the pairing cookie or
-token travels unencrypted, so anyone on the same network can read it.
+Use HTTPS whenever devices other than this PC will connect. Over plain HTTP, the pairing tokens
+travel unencrypted, so anyone on the same network can read it.
 
 An SSH tunnel was considered and not offered. It would need an SSH server on this PC and an SSH client,
 with keys, on every phone. Worse, the dashboard would see the tunnel as the PC itself: the connection
@@ -138,17 +138,21 @@ forgets every device.
 
 How a device proves who it is depends on the client:
 
-- **Browsers** receive a cookie named `web_dev_dashboard_device` when they pair. It is `HttpOnly`,
-  so page scripts cannot read it, and `SameSite=Lax`. It is scoped to the host, not the port, so
-  other dev servers on the same address see it too. Its `Max-Age` matches the device's lifetime, or
-  one year when the lifetime is **Never expires**. The browser keeps it in its own persistent
-  storage until then.
-- **Scripts, agents and the `guard` helper** do not use cookies. The pairing response returns a
-  token once, and they send it as `Authorization: Bearer <token>`.
+Pairing gives a device two separate tokens:
 
-On each request the dashboard takes the cookie or the Bearer token, hashes it with SHA-256, and
-compares it with the stored hashes in constant time. A device whose expiry has passed is refused
-even if its cookie is still in the browser. The last-seen time is saved at most once a minute, so it
+- **The dashboard token** opens the dashboard's own API. The dashboard page keeps it in the browser's
+  local storage, which belongs to that address and port only, and sends it as
+  `Authorization: Bearer <token>`. It is never a cookie, so another server on the same address does not
+  receive it. Scripts and agents use the same token and header: the pairing response returns it once.
+- **The tool token** opens the tools you protect with `web-dev-dashboard/guard`. A page load cannot carry a
+  header, so it travels as a cookie named `web_dev_dashboard_tool` (`HttpOnly`, `SameSite=Lax`). Cookies
+  ignore ports, so every server on this PC's address sees it. That is why it opens nothing in the
+  dashboard. Its `Max-Age` matches the device's lifetime, or one year when the lifetime is
+  **Never expires**.
+
+On each request the dashboard hashes the token with SHA-256 and compares it with the stored hashes in
+constant time. The dashboard API accepts only the dashboard token, and the guard accepts only the tool
+token. A device whose expiry has passed is refused even if its token is still in the browser. The last-seen time is saved at most once a minute, so it
 can trail the real time by up to a minute.
 
 Localhost is always trusted and never needs a device. Pairing codes are held in memory only: they
@@ -278,11 +282,11 @@ port when that is not the default.
 
 **What the guard does not cover**
 
-- **The device cookie reaches every server on this PC's address.** Cookies ignore ports, so a paired
-  phone sends its device token to any web server it opens on this PC's address, not only to the dashboard
-  and the tools that use the guard. A server that is not yours, such as a dev server of another project,
-  could log the token and then use the dashboard as a paired device. Pair a phone only while you trust
-  everything that serves pages on this PC, and revoke a device you no longer use.
+- **The tool cookie reaches every server on this PC's address.** Cookies ignore ports, so a paired
+  phone sends its tool token to any web server it opens on this PC's address. A server that is not yours
+  could log it and open the tools that use the guard as that device. It cannot control the dashboard:
+  the dashboard takes only the other token, which stays in the dashboard page's local storage. Revoke a
+  device you no longer use.
 - **Pages on any port of this PC count as the same site.** The dashboard checks the full origin, but the
   guard lets a page on another port of the same host call a tool, which is how a dev server calls its API.
   Any other local web server is trusted the same way.
