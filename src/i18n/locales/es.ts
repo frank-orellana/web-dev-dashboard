@@ -9,6 +9,8 @@ export const es: DashboardMessages = {
     devices: 'Dispositivos',
   },
   header: {
+    logOut: 'Cerrar sesión',
+    confirmLogOut: '¿Cerrar la sesión de este dispositivo? Necesitará un código nuevo para volver.',
     environment: 'Entorno',
     refreshHealth: 'Actualizar salud',
     restartDashboard: 'Reiniciar Panel',
@@ -46,6 +48,7 @@ export const es: DashboardMessages = {
     stopped: 'No está en ejecución.',
   },
   tips: {
+    logOut: 'Revoca el acceso de este dispositivo.',
     tabApps: 'Inicia, detiene, reinicia, abre y supervisa la salud de las apps del entorno activo.',
     tabCommands: 'Explora los scripts documentados de package.json y ejecuta tareas puntuales.',
     tabEnvironments: 'Cambia entre repositorios locales o registra otras carpetas en este equipo.',
@@ -235,6 +238,9 @@ export const es: DashboardMessages = {
     defaultLede: 'Los dispositivos emparejados a partir de ahora seguirán de confianza durante este tiempo. Los que ya estaban emparejados conservan su propia caducidad.',
     defaultSaved: 'Duración predeterminada guardada.',
     accessTitle: 'Acceso a la red',
+    accessPairingReset:
+      'Activar o desactivar HTTPS cambia la dirección del panel, así que todos los dispositivos vinculados deben vincularse de nuevo.',
+    movedTo: 'El panel ahora está en',
     accessLede:
       'Elige quién puede llegar a este panel. Los cambios se aplican cuando el panel se reinicia. Si no vuelve, revisa la terminal donde se ejecuta.',
     accessRunning: 'Ejecutándose ahora',
@@ -266,7 +272,7 @@ export const es: DashboardMessages = {
     httpWarning:
       'Esta dirección de red usa HTTP sin cifrar. Los códigos de emparejamiento y los tokens de dispositivo viajan sin cifrar, así que cualquiera que pueda observar esta red podría copiar uno y controlar este equipo. Activa HTTPS en Acceso a la red arriba, o empareja solo en una red de confianza.',
     lanOffHint: 'Activa el acceso a la red arriba para emparejar un teléfono o una tableta.',
-    hostOnly: 'Los dispositivos se gestionan en el equipo que ejecuta el panel. Aquí puedes ver la lista.',
+    hostOnly: 'Los dispositivos se gestionan en el equipo que ejecuta el panel. Aquí puedes ver la lista. La red solo se configura allí, y cambiar HTTPS reinicia las vinculaciones.',
   },
   pairing: {
     title: 'Registrar Este Dispositivo',
@@ -280,10 +286,14 @@ export const es: DashboardMessages = {
     autoPairing: 'Emparejando dispositivo…',
     pausedAfterWrongCodes: (minutes: number) =>
       `El emparejamiento está en pausa unos ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'} porque se ingresaron demasiados códigos incorrectos. El límite protege los códigos y cuenta los intentos de todos los dispositivos. Espera y vuelve a ingresar el código, o genera uno nuevo en el equipo anfitrión.`,
-    trustWarning:
-      'Advertencia: una vez que confíes en este dispositivo, podrá ejecutar comandos en este equipo, con la misma cuenta con la que se ejecuta este panel. Confía solo en dispositivos tuyos.',
+    httpWarning:
+      'Esta conexión no está cifrada: otros en esta red pueden leer lo que envías, incluido tu acceso. Vincula solo en una red de confianza, o pide que activen HTTPS en el equipo principal.',
+    revoked: 'El acceso de este dispositivo fue revocado o venció. Vuelve a vincularlo para continuar.',
+    loggedOut: 'Sesión cerrada. Vuelve a vincular el dispositivo para entrar.',
   },
   errors: {
+    restartFailed: (reason: string) => `No se pudo reiniciar y el panel sigue como antes: ${reason}`,
+    restartTimeout: 'El panel no volvió después del reinicio. Revisa la terminal donde se ejecuta.',
     loadFailed: 'No se pudo conectar con el servidor del panel.',
     actionFailed: (msg: string) => `Error en la acción: ${msg}`,
   },

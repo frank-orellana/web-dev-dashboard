@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ApiError, dashboardApi } from '../src/api.ts';
+import { ApiError, dashboardApi, onAccessLost } from '../src/api.ts';
 
 // The UI's API client, with fetch stubbed: what a refused request looks like to the page.
 async function withFetch(response: Response, run: () => Promise<void>): Promise<void> {
@@ -147,6 +147,40 @@ test('the live stream reads frames split across chunks, skips the heartbeat, and
       assert.equal(calls, after, 'no reconnect after the page stopped listening');
     } finally {
       globalThis.fetch = original;
+    }
+  });
+});
+
+test('the page hears once that its access ended, from a request or the live stream, and only if it had a token', async () => {
+  await withStorage(async (store) => {
+    let lost = 0;
+    onAccessLost(() => lost++);
+    const refused = () => json({ error: 'untrusted_device' }, 401);
+    try {
+      await withFetch(refused(), async () => {
+        await assert.rejects(dashboardApi.getAuthStatus());
+      });
+      assert.equal(lost, 0, 'a device that never paired has lost nothing');
+
+      store.set('web-dev-dashboard-token', 'revoked');
+      const original = globalThis.fetch;
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls++;
+        return refused();
+      }) as typeof fetch;
+      try {
+        const stop = dashboardApi.subscribe({ onState: () => {}, onLog: () => {} });
+        await new Promise((r) => setTimeout(r, 1300));
+        stop();
+      } finally {
+        globalThis.fetch = original;
+      }
+      assert.equal(lost, 1);
+      assert.equal(calls, 1, 'a refused stream is not retried');
+      assert.equal(store.size, 0);
+    } finally {
+      onAccessLost(undefined);
     }
   });
 });

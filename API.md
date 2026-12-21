@@ -18,6 +18,8 @@ Before starting a dev server, preview server, local API, or tool app yourself:
 - **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /dashboard-api/devices/challenge`). The `Devices` tab also shows the same pairing link as a QR code (`http://<lan-address>:<port>/?pair=<token>`, or `https://` when HTTPS is on), which pairs a phone when scanned:
   - `POST /dashboard-api/devices/pair` with `{ "code": "123456", "name": "My Agent" }` returns `{ "ok": true, "device": {...}, "token": "<dashboard-token>", "toolToken": "<tool-token>" }` once, and sets the tool token as an `HttpOnly` cookie (`web_dev_dashboard_tool`).
   - Every request to `/dashboard-api/*` sends `Authorization: Bearer <dashboard-token>`. The dashboard page keeps the token in local storage; scripts and agents keep it themselves. The API refuses the cookie and the tool token.
+  - A paired device gives up its own access with `POST /dashboard-api/devices/logout`, which also clears the cookie.
+  - A device paired without a name, or a label on the code, is named after its browser and system, such as `Firefox on Android`.
   - The tool token is for tools protected by `web-dev-dashboard/guard`, which accept it as that cookie or as a Bearer header. The guard refuses the dashboard token.
   - The cookie's `Max-Age` matches the device's lifetime: it is set at pairing time, and a year when the device never expires. The server checks the expiry on every request, so a stale cookie still ends at `expiresAt`.
   - A device past its `expiresAt` is refused like an unknown one. It stays listed with `expired: true` until it is renewed with `PATCH /dashboard-api/devices/:id` or revoked.
@@ -60,6 +62,8 @@ Network access settings are saved in `DASHBOARD_ACCESS` (default `~/.web-dev-das
 | `POST /dashboard-api/access/certificate` | — | Makes a self-signed certificate for this PC, valid for `localhost`, its host name and its LAN addresses, for 365 days. It is written to `tls/cert.pem` and `tls/key.pem` beside `access.json`, and returns `{ certFile, keyFile, names, expiresAt }`. It does not change the saved settings: save the two paths with `PATCH /access`, then restart. Returns `501` if the server was started without access settings. |
 
 Restart the dashboard with `POST /dashboard-api/dashboard/restart` to apply a change. `GET /dashboard-api/state` and `GET /dashboard-api/devices` report the network as `network: { port, lanUrls, lanEnabled, protocol, isLocalClient, currentDeviceId }`. `lanUrls` is empty unless network access is on, and `protocol` is `https` when HTTPS is on.
+
+`GET /dashboard-api/access` also returns `instance`, which changes when the dashboard restarts, and `restartError` when the last restart did not happen (the old process then keeps serving).
 
 With HTTPS on, the tool cookie gets the `Secure` attribute, so browsers send it only over HTTPS.
 

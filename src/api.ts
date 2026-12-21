@@ -42,6 +42,20 @@ export function forgetToken(): void {
   }
 }
 
+let accessLost: (() => void) | undefined;
+
+/** Called when the server stops trusting this device's token: revoked, or expired. */
+export function onAccessLost(listener: (() => void) | undefined): void {
+  accessLost = listener;
+}
+
+/** Forgets a token the server refused. Says so once, and only if there was one. */
+function dropRefusedToken(): void {
+  if (!readToken()) return;
+  forgetToken();
+  accessLost?.();
+}
+
 function authHeaders(): Record<string, string> {
   const token = readToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -74,7 +88,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string } & T;
   // The server no longer trusts this token (revoked or expired), so it is not kept.
-  if (res.status === 401 && data.error === 'untrusted_device') forgetToken();
+  if (res.status === 401 && data.error === 'untrusted_device') dropRefusedToken();
   if (!res.ok) {
     const retryAfter = Number(res.headers.get('Retry-After'));
     throw new ApiError(
@@ -94,7 +108,7 @@ export const dashboardApi = {
     device?: TrustedDeviceInfo;
   }> {
     const status = await request<{ authenticated: boolean; isLocal: boolean; device?: TrustedDeviceInfo }>('/auth/status');
-    if (!status.authenticated) forgetToken();
+    if (!status.authenticated) dropRefusedToken();
     return status;
   },
 
@@ -177,6 +191,12 @@ export const dashboardApi = {
     return request(`/devices/${encodeURIComponent(deviceId)}`, {
       method: 'DELETE',
     });
+  },
+
+  /** Gives up this device's own access: the server forgets it, and so does this page. */
+  async logout(): Promise<void> {
+    await request('/devices/logout', { method: 'POST' });
+    forgetToken();
   },
 
   restartDashboard(): Promise<{ restarting: boolean }> {
@@ -296,7 +316,10 @@ export const dashboardApi = {
             headers: authHeaders(),
             signal: controller.signal,
           });
-          if (res.status === 401) forgetToken();
+          if (res.status === 401) {
+            dropRefusedToken();
+            break;
+          }
           if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
           handlers.onConnectionChange?.(true);
           delay = 1000;

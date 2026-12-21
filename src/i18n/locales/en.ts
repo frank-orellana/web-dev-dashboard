@@ -7,6 +7,8 @@ export const en = {
     devices: 'Devices',
   },
   header: {
+    logOut: 'Log out',
+    confirmLogOut: 'Log out this device? It will need a new pairing code to come back.',
     environment: 'Environment',
     refreshHealth: 'Refresh health',
     restartDashboard: 'Restart Dashboard',
@@ -44,6 +46,7 @@ export const en = {
     stopped: 'Not currently running.',
   },
   tips: {
+    logOut: 'Revoke this device\'s own access.',
     tabApps: 'Start, stop, restart, open, and monitor health of apps in the active environment.',
     tabCommands: 'Browse documented package.json scripts and run safe one-shot commands.',
     tabEnvironments: 'Switch between or register other local repositories and worktrees on this computer.',
@@ -233,6 +236,9 @@ export const en = {
     defaultLede: 'Devices paired from now on stay trusted for this long. Devices already paired keep their own expiry.',
     defaultSaved: 'Default lifetime saved.',
     accessTitle: 'Network access',
+    accessPairingReset:
+      'Turning HTTPS on or off changes the dashboard\'s address, so every paired device has to pair again.',
+    movedTo: 'The dashboard now runs at',
     accessLede:
       'Choose who can reach this dashboard. Changes take effect after the dashboard restarts. If it does not come back, check the terminal where it runs.',
     accessRunning: 'Running now',
@@ -264,7 +270,7 @@ export const en = {
     httpWarning:
       'This network address uses plain HTTP. Pairing codes and device tokens travel unencrypted, so anyone who can watch this network could copy one and control this computer. Turn on HTTPS in Network access above, or pair only on a network you trust.',
     lanOffHint: 'Turn on network access above to pair a phone or tablet.',
-    hostOnly: 'Devices are managed on the computer that runs the dashboard. You can see the list here.',
+    hostOnly: 'Devices are managed on the computer that runs the dashboard. You can see the list here. Network settings can only be changed there, and switching HTTPS resets pairings.',
   },
   pairing: {
     title: 'Register This Device',
@@ -278,10 +284,14 @@ export const en = {
     autoPairing: 'Pairing this device…',
     pausedAfterWrongCodes: (minutes: number) =>
       `Pairing is paused for about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} because too many wrong codes were entered. The limit protects the codes, and it counts attempts from every device. Wait, then enter the code again, or generate a new one on the host.`,
-    trustWarning:
-      'Warning: once you trust this device, it can run commands on this computer, with the same account this dashboard runs under. Trust only devices you own.',
+    httpWarning:
+      'This connection is not encrypted: others on this network can read what you send, including your access. Pair only on a network you trust, or ask the host to turn on HTTPS.',
+    revoked: 'This device\'s access was revoked or has expired. Pair it again to continue.',
+    loggedOut: 'This device is logged out. Pair it again to come back.',
   },
   errors: {
+    restartFailed: (reason: string) => `The restart did not happen, and the dashboard still runs as before: ${reason}`,
+    restartTimeout: 'The dashboard did not come back after the restart. Check the terminal that runs it.',
     loadFailed: 'Could not reach the dashboard backend.',
     actionFailed: (msg: string) => `Action failed: ${msg}`,
   },

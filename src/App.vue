@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type {
+  AccessView,
   DashboardStateSnapshot,
   CustomServiceDef,
   EnvironmentSnapshot,
   LogEntry,
   ServiceSnapshot,
 } from '../server/types.ts';
-import { dashboardApi } from './api.ts';
+import { dashboardApi, onAccessLost } from './api.ts';
+import { waitForRestart } from './restart.ts';
 import CommandsView from './components/CommandsView.vue';
 import DevicesView from './components/DevicesView.vue';
 import EnvironmentsView from './components/EnvironmentsView.vue';
@@ -47,6 +49,35 @@ const openLogTitle = ref('');
 const logEntries = ref<LogEntry[]>([]);
 
 let unsubscribe: (() => void) | undefined;
+/** Why the pairing screen is showing again. */
+const gateNotice = ref('');
+
+/** Back to the pairing screen, with nothing of the dashboard left on the page. */
+function leaveDashboard(notice: string) {
+  unsubscribe?.();
+  unsubscribe = undefined;
+  state.value = null;
+  openLogKey.value = null;
+  logEntries.value = [];
+  connected.value = false;
+  gateNotice.value = notice;
+  authenticated.value = false;
+}
+
+onAccessLost(() => leaveDashboard(t.pairing.revoked));
+
+async function logOut() {
+  if (!window.confirm(t.header.confirmLogOut)) return;
+  unsubscribe?.();
+  unsubscribe = undefined;
+  try {
+    await dashboardApi.logout();
+    leaveDashboard(t.pairing.loggedOut);
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+    startStream();
+  }
+}
 
 const activeEnv = computed<EnvironmentSnapshot | undefined>(() => {
   const envs = state.value?.environments ?? [];
@@ -259,6 +290,8 @@ async function restartDashboard() {
   connected.value = false;
   unsubscribe?.();
   unsubscribe = undefined;
+  // Network settings saved earlier take effect now, and may move the dashboard to HTTPS or back.
+  const before = await dashboardApi.getAccess().catch(() => undefined);
   try {
     await dashboardApi.restartDashboard();
   } catch (err) {
@@ -267,21 +300,28 @@ async function restartDashboard() {
     startStream();
     return;
   }
-  // Wait for the server to bounce and come back online.
-  const deadline = Date.now() + 25_000;
-  await new Promise((r) => setTimeout(r, 900));
-  while (Date.now() < deadline) {
-    try {
-      state.value = await dashboardApi.getState();
-      restartingDashboard.value = false;
-      startStream();
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 600));
-    }
+  const protocol = before ? `${before.pending.protocol}:` : window.location.protocol;
+  const outcome = await waitForRestart({
+    before: before?.instance,
+    changesAddress: protocol !== window.location.protocol,
+    // Without the access settings (the dev server), the state answering is all there is to wait for.
+    getAccess: before
+      ? () => dashboardApi.getAccess()
+      : () => dashboardApi.getState().then(() => ({ instance: Date.now() }) as AccessView),
+  });
+  if (outcome.kind === 'moved') {
+    window.location.href = `${protocol}//${window.location.host}/`;
+    return;
   }
   restartingDashboard.value = false;
-  setNotice('bad', t.errors.loadFailed);
+  if (outcome.kind === 'failed') setNotice('bad', t.errors.restartFailed(outcome.reason));
+  else if (outcome.kind === 'timeout') setNotice('bad', t.errors.restartTimeout);
+  try {
+    state.value = await dashboardApi.getState();
+  } catch {
+    // the stream below reconnects when the dashboard is back
+  }
+  startStream();
 }
 
 async function stopDashboard() {
@@ -325,6 +365,7 @@ function startStream() {
 
 async function initAuthenticatedSession() {
   authenticated.value = true;
+  gateNotice.value = '';
   if (pairTokenFromUrl.value) {
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete('pair');
@@ -367,6 +408,7 @@ onUnmounted(() => {
     <PairingGate
       v-if="authChecked && !authenticated"
       :initial-token="pairTokenFromUrl"
+      :notice="gateNotice"
       @paired="initAuthenticatedSession"
     />
 
@@ -475,6 +517,16 @@ onUnmounted(() => {
             <span class="dot" :class="{ running: connected }" />
             {{ connected ? t.header.connected : t.header.reconnecting }}
           </span>
+
+          <button
+            v-if="state?.network && !isHost"
+            class="sm"
+            type="button"
+            :title="t.tips.logOut"
+            @click="logOut"
+          >
+            {{ t.header.logOut }}
+          </button>
 
           <button
             class="sm ghost mono"

@@ -9,6 +9,7 @@ import type {
   TrustedDeviceInfo,
 } from '../../server/types.ts';
 import { dashboardApi } from '../api.ts';
+import { waitForRestart } from '../restart.ts';
 import { t } from '../i18n/index.ts';
 
 const emit = defineEmits<{
@@ -22,8 +23,6 @@ const LIFETIME_CHOICES: (number | null)[] = [1, 7, 30, 90, 365, null];
 /** Hosts that only reach this PC, and hosts that listen on every interface. */
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const ALL_INTERFACE_HOSTS = ['0.0.0.0', '::'];
-/** Time given to the dashboard to start again before the browser follows it to its new address. */
-const RESTART_WAIT_MS = 2500;
 
 const devices = ref<TrustedDeviceInfo[]>([]);
 const defaultLifetime = ref<number | null>(7);
@@ -47,6 +46,8 @@ const accessKey = ref('');
 const savingAccess = ref(false);
 const creatingCert = ref(false);
 const restarting = ref(false);
+/** The dashboard's new address after a restart that changed it, offered in case the browser stays here. */
+const movedTo = ref('');
 
 /** Only the computer that runs the dashboard may change devices, network access and folders. */
 const isHost = computed(() => network.value?.isLocalClient === true);
@@ -298,17 +299,29 @@ async function createCertificate() {
 /** Restarts the dashboard with the saved settings, then opens it at the address those settings use. */
 async function restartNow() {
   restarting.value = true;
+  movedTo.value = '';
   try {
+    const before = await dashboardApi.getAccess();
+    const protocol = before.pending.protocol;
+    const address = `${protocol}://${window.location.hostname}:${network.value?.port}/`;
     await dashboardApi.restartDashboard();
-    const protocol = access.value?.pending.protocol ?? 'http';
-    const port = network.value?.port;
-    setTimeout(() => {
-      window.location.href = `${protocol}://${window.location.hostname}:${port}/`;
-    }, RESTART_WAIT_MS);
+    const outcome = await waitForRestart({
+      before: before.instance,
+      changesAddress: `${protocol}:` !== window.location.protocol,
+      getAccess: () => dashboardApi.getAccess(),
+    });
+    if (outcome.kind === 'up') window.location.href = address;
+    else if (outcome.kind === 'moved') {
+      movedTo.value = address;
+      window.location.href = address;
+    } else {
+      emit('notice', 'bad', outcome.kind === 'failed' ? t.errors.restartFailed(outcome.reason) : t.errors.restartTimeout);
+      await loadAccess();
+    }
   } catch (err) {
-    restarting.value = false;
     emit('notice', 'bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
   }
+  restarting.value = false;
 }
 
 function describeAccess(e: EffectiveAccess): string {
@@ -368,6 +381,7 @@ onUnmounted(() => {
         </span>
       </div>
       <p class="small muted">{{ t.devices.accessLede }}</p>
+      <p class="small" style="color: var(--warn)">{{ t.devices.accessPairingReset }}</p>
       <p v-if="accessOverridden" class="small" style="color: var(--warn)">{{ t.devices.accessOverridden }}</p>
 
       <form class="stack" style="gap: 10px; margin-top: 8px" @submit.prevent="saveAccess">
@@ -420,6 +434,9 @@ onUnmounted(() => {
           {{ restarting ? t.devices.restartingNow : t.devices.restartNow }}
         </button>
       </div>
+      <p v-if="movedTo" class="small" style="margin-top: 8px">
+        {{ t.devices.movedTo }} <a :href="movedTo">{{ movedTo }}</a>
+      </p>
     </div>
 
     <div v-if="network?.lanEnabled" class="card">
