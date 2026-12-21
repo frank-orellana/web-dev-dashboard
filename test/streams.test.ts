@@ -24,15 +24,25 @@ test('a file is parsed once per change, and each caller gets its own copy', () =
       return JSON.parse(content) as { list: number[] };
     });
     assert.equal(read(file), undefined);
+    const age = (ms: number) => utimesSync(file, new Date(), new Date(Date.now() - ms));
     writeFileSync(file, '{"list":[1]}');
+    age(60_000);
     read(file)?.list.push(99);
     assert.deepEqual(read(file), { list: [1] });
     assert.equal(parsed, 1);
     // Same length, so the times are what tell it apart.
     writeFileSync(file, '{"list":[2]}');
-    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    age(30_000);
     assert.deepEqual(read(file), { list: [2] });
     assert.equal(parsed, 2);
+    // Just written: rewrites that leave the same times and size must still be seen, so it is read each time.
+    const now = new Date();
+    writeFileSync(file, '{"list":[3]}');
+    utimesSync(file, now, now);
+    assert.deepEqual(read(file), { list: [3] });
+    writeFileSync(file, '{"list":[4]}');
+    utimesSync(file, now, now);
+    assert.deepEqual(read(file), { list: [4] });
     rmSync(file);
     assert.equal(read(file), undefined);
   } finally {
