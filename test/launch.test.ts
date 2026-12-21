@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { createDashboardApiHandler } from '../server/api.ts';
+import { createSelfSignedCertificate } from '../server/certificate.ts';
 import { DeviceStore } from '../server/devices.ts';
 import {
   findFreePort,
@@ -63,7 +65,7 @@ async function startOtherProgram(port = 0, host = '127.0.0.1') {
   };
 }
 
-function listenOn(server: net.Server | http.Server, port: number, host: string): Promise<void> {
+function listenOn(server: net.Server | http.Server | https.Server, port: number, host: string): Promise<void> {
   return new Promise((resolveListen, rejectListen) => {
     server.once('error', rejectListen);
     server.listen(port, host, () => {
@@ -73,7 +75,7 @@ function listenOn(server: net.Server | http.Server, port: number, host: string):
   });
 }
 
-function closeServer(server: net.Server | http.Server): Promise<void> {
+function closeServer(server: net.Server | http.Server | https.Server): Promise<void> {
   return new Promise((resolveClose) => server.close(() => resolveClose()));
 }
 
@@ -203,6 +205,49 @@ test('planLaunch joins a dashboard on the start port, and starts elsewhere when 
     assert.notEqual(plan.port, base);
   } finally {
     await other.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a dashboard served over HTTPS with a self-signed certificate is found and joined', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'launch-https-'));
+  const extra = join(root, 'extra');
+  mkdirSync(extra, { recursive: true });
+  const primaryDir = join(root, 'primary');
+  mkdirSync(primaryDir, { recursive: true });
+
+  const made = createSelfSignedCertificate({
+    dnsNames: ['localhost'],
+    ipAddresses: ['127.0.0.1'],
+    commonName: 'Dev Dashboard',
+    days: 1,
+  });
+  const store = new EnvironmentStore(primaryDir, join(root, 'environments.json'));
+  const manager = new DashboardManager(store, { startHealthPolling: false });
+  const handler = createDashboardApiHandler(manager, { devices: new DeviceStore(join(root, 'devices.json')) });
+  const server = https.createServer({ cert: made.certPem, key: made.keyPem }, (req, res) => {
+    void handler(req, res).then((handled) => {
+      if (!handled) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+  });
+  await listenOn(server, 0, '127.0.0.1');
+  const port = (server.address() as AddressInfo).port;
+  try {
+    const found = await findRunningDashboard(port);
+    assert.ok(found, 'the HTTPS dashboard should be found');
+    assert.equal(found.protocol, 'https');
+
+    const joined = await joinDashboard(found, extra);
+    assert.equal(joined.registered, true);
+    const listed = store.list();
+    assert.equal(listed.filter((e) => resolve(e.path) === resolve(extra)).length, 1);
+  } finally {
+    server.closeAllConnections();
+    await closeServer(server);
+    await manager.dispose();
     rmSync(root, { recursive: true, force: true });
   }
 });

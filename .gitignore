@@ -5,3 +5,7 @@ dist
 
 # Compiled server for the published package (npm run build:lib)
 lib
+
+# Browser test output (pnpm test:ui)
+test-results
+playwright-report

@@ -1,0 +1,145 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { FIXTURE_PORT, OTHER_DIR, PROJECT_DIR } from './paths.ts';
+
+const tab = (page: Page, name: RegExp) => page.getByRole('navigation').getByRole('button', { name });
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  // The live event stream is connected once the page has its first state.
+  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+});
+
+test('shows the project the dashboard manages', async ({ page }) => {
+  await expect(page).toHaveTitle('e2e-project - Dev Dashboard');
+  await expect(page.getByRole('heading', { name: 'Apps & Services' })).toBeVisible();
+  await expect(page.getByText('e2e-project').first()).toBeVisible();
+  await expect(page.locator('article.card', { hasText: 'E2E API' })).toBeVisible();
+});
+
+test('starts and stops a service, and the server really answers', async ({ page, request }) => {
+  const card = page.locator('article.card', { hasText: 'E2E API' });
+  await expect(card.getByText('Stopped', { exact: true })).toBeVisible();
+
+  await card.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(card.getByText('Running', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByText(/HTTP 200/)).toBeVisible();
+  const answer = await request.get(`http://127.0.0.1:${FIXTURE_PORT}`);
+  expect(answer.ok()).toBe(true);
+
+  await card.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(card.getByText('Stopped', { exact: true })).toBeVisible({ timeout: 30_000 });
+});
+
+test('shows the logs of a started service', async ({ page }) => {
+  const card = page.locator('article.card', { hasText: 'E2E API' });
+  await card.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(card.getByText('Running', { exact: true })).toBeVisible({ timeout: 30_000 });
+  try {
+    await card.getByRole('button', { name: 'Logs' }).click();
+    // The log keeps lines from earlier starts, so more than one line can match.
+    await expect(page.locator('.log-drawer').getByText('fixture-api-listening').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+  } finally {
+    await card.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(card.getByText('Stopped', { exact: true })).toBeVisible({ timeout: 30_000 });
+  }
+});
+
+test('finds a server started outside the dashboard, and stops it from the page', async ({ page }) => {
+  // Started from a terminal, as a developer would: the dashboard did not start it. It finds it by its port.
+  const outside = spawn(process.execPath, ['server.js'], { cwd: PROJECT_DIR, stdio: 'ignore', windowsHide: true });
+  try {
+    const card = page.locator('article.card', { hasText: 'E2E API' });
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Refresh health' }).click();
+      await expect(card.getByText('Running (outside dashboard)')).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+
+    await card.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(card.getByText('Stopped', { exact: true })).toBeVisible({ timeout: 20_000 });
+  } finally {
+    outside.kill();
+  }
+});
+
+test('runs a script and shows its output, and reports a failing one', async ({ page }) => {
+  await tab(page, /^Commands/).click();
+  const hello = page.locator('.cmd-row', { hasText: 'hello' }).first();
+  await hello.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(hello.getByText(/^Passed/)).toBeVisible({ timeout: 30_000 });
+  await hello.getByRole('button', { name: 'Output' }).click();
+  await expect(page.locator('.log-drawer').getByText('hello-from-e2e', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  const boom = page.locator('.cmd-row', { hasText: 'boom' }).first();
+  await boom.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(boom.getByText(/^Failed \(3/)).toBeVisible({ timeout: 30_000 });
+});
+
+test('filters the commands', async ({ page }) => {
+  await tab(page, /^Commands/).click();
+  await page.getByPlaceholder('Filter commands or descriptions…').fill('hello');
+  await expect(page.locator('.cmd-row', { hasText: 'hello' })).toBeVisible();
+  await expect(page.locator('.cmd-row', { hasText: 'boom' })).toHaveCount(0);
+  await page.getByPlaceholder('Filter commands or descriptions…').fill('nothing-matches-this');
+  await expect(page.getByText('No package.json scripts match this filter.')).toBeVisible();
+});
+
+test('registers another environment, switches to it, and removes it', async ({ page }) => {
+  await tab(page, /^Environments/).click();
+  await page.getByLabel('Folder path on this computer').fill(OTHER_DIR);
+  await page.getByRole('button', { name: 'Register Environment' }).click();
+  await expect(page.getByText('Registered "other-project".')).toBeVisible();
+
+  const other = page.locator('article.card', { hasText: 'other-project' });
+  await other.getByRole('button', { name: 'Open in Dashboard' }).click();
+  await expect(page.getByRole('heading', { name: 'Apps & Services' })).toBeVisible();
+  await expect(page.locator('.pill.accent', { hasText: 'other-project' })).toBeVisible();
+
+  await tab(page, /^Environments/).click();
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.locator('article.card', { hasText: 'other-project' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('article.card', { hasText: 'other-project' })).toHaveCount(0);
+});
+
+test('the Devices tab explains that pairing needs network access', async ({ page }) => {
+  await tab(page, /^Devices/).click();
+  await expect(page.getByRole('heading', { name: 'Trusted Devices & LAN Access' })).toBeVisible();
+  await expect(page.getByText('This PC only')).toBeVisible();
+  // The dashboard listens on this PC only, so there is nothing to pair a phone with yet.
+  await expect(page.getByText('Turn on network access above to pair a phone or tablet.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate Pairing Code' })).toHaveCount(0);
+});
+
+test('saving network access asks for a restart and does not change what is running', async ({ page }) => {
+  await tab(page, /^Devices/).click();
+  await page.getByLabel('Allow devices on the network').setChecked(true);
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Network settings saved.')).toBeVisible();
+  await expect(page.getByText('Restart the dashboard to apply these settings.')).toBeVisible();
+  // Still this PC only until the restart: the saved setting is for the next start.
+  await expect(page.getByText('This PC only')).toBeVisible();
+});
+
+test('switches the interface language between English and Spanish', async ({ page }) => {
+  await expect(tab(page, /^Apps & Health/)).toBeVisible();
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(tab(page, /^Apps y Salud/)).toBeVisible();
+  await expect(tab(page, /^Comandos/)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+
+  await page.getByRole('button', { name: 'ES', exact: true }).click();
+  await expect(tab(page, /^Apps & Health/)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
+test('an untrusted request is refused by the API the page uses', async ({ request }) => {
+  // A cross-site POST, as a page on another website would send it, is refused before it does anything.
+  const refused = await request.post('/dashboard-api/environments', {
+    headers: { Origin: 'https://example.com', 'Content-Type': 'text/plain' },
+    data: JSON.stringify({ path: OTHER_DIR }),
+  });
+  expect(refused.status()).toBe(403);
+});

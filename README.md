@@ -33,7 +33,9 @@ own code read [AGENTS.md](AGENTS.md).
 
 ## Run it
 
-Node.js 22.18 or newer is needed, because the server runs its TypeScript directly.
+Node.js 22.18 or newer is needed, because the server runs its TypeScript directly. On macOS and Linux the
+dashboard finds servers started outside it with `lsof` (or, on Linux, `ss`) and `ps`; without them it
+still manages the servers it starts itself.
 
 ```sh
 npm install        # once, in the dashboard's folder
@@ -285,8 +287,15 @@ contributor workflow; the instructions above use npm.
 pnpm install
 pnpm dev                                  # the UI with hot reload; set DASHBOARD_ROOT to manage a project
 pnpm test                                 # unit tests (no project needed)
+pnpm test:ui                              # browser tests: builds the UI, then drives it in Chromium
 pnpm build                                # type check
 pnpm build:app                            # build the UI served by the standalone server
+pnpm smoke:package                        # packs the package, installs it in an empty folder, runs its bin
 ```
+
+The first time you run the browser tests, install the browser with `pnpm exec playwright install chromium`
+(on Linux add `--with-deps`). The tests start their own dashboard on port 48391 with data in a temp
+folder, so a dashboard you have open is not touched. Continuous integration runs all of this on Linux,
+Windows and macOS.
 
 The HTTP API is documented in [API.md](API.md).
