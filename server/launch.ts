@@ -132,6 +132,9 @@ export async function findRunningDashboard(port: number, timeoutMs = 1000): Prom
   return undefined;
 }
 
+/** Registering refreshes the health of every environment, which is slow on a busy machine. */
+const JOIN_TIMEOUT_MS = 30_000;
+
 /** Adds a folder to a running dashboard, unless it already lists it. */
 export async function joinDashboard(dashboard: RunningDashboard, folder: string): Promise<JoinResult> {
   const existing = dashboard.environments.find((e) => isSameFolder(e.path, folder));
@@ -142,7 +145,7 @@ export async function joinDashboard(dashboard: RunningDashboard, folder: string)
     dashboard.port,
     'POST',
     '/dashboard-api/environments',
-    5000,
+    JOIN_TIMEOUT_MS,
     { path: folder },
   );
   if (reply.status !== 201) {
