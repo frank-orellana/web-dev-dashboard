@@ -428,8 +428,8 @@ html, body {
   .dcon .bar-actions { order: 0; margin-left: auto; }
   .dcon .live-text { display: none; }
   .dcon .pill.live { padding: 6px; }
-  .dcon .tabs { width: 100%; flex-wrap: nowrap; overflow-x: auto; }
-  .dcon .tabs button { flex: 1 0 auto; padding: 6px; font-size: 13px; }
+  .dcon .tabs { width: 100%; gap: 0; }
+  .dcon .tabs button { flex: 1 0 auto; padding: 6px 3px; font-size: 13px; }
   .dcon .tabs .count { display: none; }
   .dcon .bar-status { margin-left: 0; width: 100%; }
   .dcon .bar-status select { flex: 1; min-width: 0; }
