@@ -80,6 +80,16 @@ When the managed folder is the dashboard's own folder, the dashboard lists itsel
 shows as running, with an Open button, because it is the process serving the page. Restart or stop
 it from the header.
 
+## What happens to running processes
+
+Servers and commands started from the dashboard keep running when the dashboard restarts, stops, or
+its terminal closes. The next dashboard that starts with the same settings takes them back, with their
+status, output and **Stop** button. Stop them from the dashboard before you stop it if you do not want
+them to stay, or set `DASHBOARD_STOP_ON_EXIT=1` to stop them with the dashboard.
+
+Each one is recorded in a `runs` folder next to `environments.json`, with up to about 2 MB of its
+output. The output is stored on disk, so treat that folder as you would a log file.
+
 ## Pair another device
 
 Pairing lets a device control the dashboard. Localhost is always trusted; every other device must
@@ -314,6 +324,7 @@ port when that is not the default.
 | `DASHBOARD_TLS_CERT`, `DASHBOARD_TLS_KEY` | not set | Certificate and private key (PEM) that turn on HTTPS. Both are needed: the dashboard does not start with only one. They override the HTTPS settings in the Devices tab. |
 | `DASHBOARD_ACCESS` | `~/.web-dev-dashboard/access.json` | Saved network access settings (the Devices tab). |
 | `DASHBOARD_ROOT` | the working folder | The project the dashboard manages. |
+| `DASHBOARD_STOP_ON_EXIT` | not set | Set to `1` to stop what the dashboard started when it stops or restarts. |
 | `DASHBOARD_ENVIRONMENTS` | `~/.web-dev-dashboard/environments.json` | Registered checkouts. |
 | `DASHBOARD_DEVICES` | `~/.web-dev-dashboard/devices.json` | Paired devices. |
 

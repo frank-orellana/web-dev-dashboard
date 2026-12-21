@@ -13,6 +13,8 @@ and how to use it; this file says how to change it.
   - `tlsFront.ts`: with HTTPS, answers plain HTTP on the same port with a redirect. `fileCache.ts`: files read on
     every request or snapshot, parsed again only when they change.
   - `processManager.ts`: `DashboardManager`. Starts and stops processes, probes health, computes service state.
+  - `runs.ts` and `runner.ts`: each started command runs under a detached runner that logs to a file, so it
+    outlives the dashboard. Tests that start commands must stop them, or pass `stopOnExit: true`.
   - `discovery.ts`: reads a project's `package.json` and `dev-dashboard.json` into services and scripts.
   - `recognize.ts`: describes a script from the command it runs (a table of known programs).
   - `devices.ts`, `guard.ts`: pairing and trusted devices. `guard.ts` is exported as `web-dev-dashboard/guard`.

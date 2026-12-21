@@ -1,7 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import { dirname, join } from 'node:path';
 import {
   dashboardTitle,
   detectPackageManager,
@@ -18,6 +18,7 @@ import {
   matchesCommandLine,
   type ListeningEntry,
 } from './externalDiscovery.ts';
+import { findRuns, killProcessTree, startRun, type Run } from './runs.ts';
 import type { EnvironmentStore } from './store.ts';
 import type {
   DashboardStateSnapshot,
@@ -36,7 +37,11 @@ export interface DashboardManagerOptions {
   startHealthPolling?: boolean;
   /** The dashboard's own package and port, when it manages the folder it comes from. */
   self?: SelfDashboard;
+  /** Stop what was started when the dashboard stops or restarts. By default it keeps running. */
+  stopOnExit?: boolean;
 }
+
+export { killProcessTree };
 
 const SELF_CONTROL_MESSAGE =
   'This is the dev dashboard itself. Use Restart Dashboard or Stop Dashboard in the header.';
@@ -77,48 +82,6 @@ export function stripAnsi(text: string): string {
 export function extractLocalUrl(line: string): string | undefined {
   const m = LOCAL_URL_RE.exec(line);
   return m?.[0];
-}
-
-export function killProcessTree(pid: number): Promise<void> {
-  return new Promise((resolve) => {
-    if (process.platform === 'win32') {
-      const fallback = () => {
-        try {
-          process.kill(pid);
-        } catch {
-          // already exited
-        }
-        resolve();
-      };
-      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
-        windowsHide: true,
-        stdio: 'ignore',
-      });
-      killer.on('error', fallback);
-      killer.on('close', (code) => {
-        if (code !== 0) fallback();
-        else resolve();
-      });
-      return;
-    }
-    try {
-      process.kill(-pid, 'SIGTERM');
-    } catch {
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch {
-        // already exited
-      }
-    }
-    setTimeout(() => {
-      try {
-        process.kill(-pid, 'SIGKILL');
-      } catch {
-        // already exited
-      }
-      resolve();
-    }, 800);
-  });
 }
 
 export function probeHttp(urlString: string, timeoutMs = HEALTH_TIMEOUT_MS): Promise<HealthProbe> {
@@ -200,7 +163,8 @@ export function probeHttp(urlString: string, timeoutMs = HEALTH_TIMEOUT_MS): Pro
 }
 
 interface ManagedServiceRuntime {
-  child?: ChildProcess;
+  /** Set while the process runs. */
+  run?: Run;
   pid?: number;
   startedAt?: number;
   stopping?: boolean;
@@ -210,7 +174,7 @@ interface ManagedServiceRuntime {
 }
 
 interface ManagedScriptRuntime {
-  child?: ChildProcess;
+  run?: Run;
   state: ScriptRunState;
 }
 
@@ -239,11 +203,16 @@ export class DashboardManager {
   private activeProbe?: Promise<void>;
   private probeAgain = false;
   private readonly self?: SelfDashboard;
+  private readonly runsDir: string;
+  private readonly stopOnExit: boolean;
   private readonly gitInfo = new GitInfoCache();
 
   constructor(store: EnvironmentStore, options?: DashboardManagerOptions) {
     this.store = store;
     this.self = options?.self;
+    this.stopOnExit = options?.stopOnExit ?? process.env.DASHBOARD_STOP_ON_EXIT === '1';
+    this.runsDir = join(dirname(store.configPath), 'runs');
+    this.adoptRuns();
     if (options?.startHealthPolling !== false) {
       this.healthTimer = setInterval(() => {
         if (this.shouldPollInBackground()) {
@@ -261,7 +230,7 @@ export class DashboardManager {
   private shouldPollInBackground(): boolean {
     if (this.listeners.size > 0) return true;
     for (const rt of this.services.values()) {
-      if (rt.child) return true;
+      if (rt.run) return true;
     }
     return false;
   }
@@ -295,7 +264,7 @@ export class DashboardManager {
     this.emit({ type: 'state', state: this.getSnapshot() });
   }
 
-  private appendLog(key: string, stream: LogEntry['stream'], raw: string): void {
+  private appendLog(key: string, stream: LogEntry['stream'], raw: string, ts = Date.now()): void {
     const cleaned = stripAnsi(raw);
     const lines = cleaned.split(/\r?\n/);
     let buf = this.logs.get(key);
@@ -305,7 +274,7 @@ export class DashboardManager {
     }
     for (const line of lines) {
       if (!line.trim()) continue;
-      const entry: LogEntry = { ts: Date.now(), stream, line };
+      const entry: LogEntry = { ts, stream, line };
       buf.push(entry);
       if (buf.length > MAX_LOG_LINES) buf.splice(0, buf.length - MAX_LOG_LINES);
       this.emit({ type: 'log', key, entry });
@@ -336,76 +305,101 @@ export class DashboardManager {
   async startService(envId: string, serviceId: string): Promise<ServiceStatus> {
     const { def } = this.findService(envId, serviceId);
     if (def.kind === 'dashboard') throw new Error(SELF_CONTROL_MESSAGE);
+    this.adoptRuns();
     const key = this.serviceKey(envId, serviceId);
     const existing = this.services.get(key);
-    if (existing?.child && !existing.stopping) {
+    if (existing?.run && !existing.stopping) {
       return this.computeServiceStatus(envId, def);
     }
 
-    const runtime: ManagedServiceRuntime = {
-      startedAt: Date.now(),
-      stopping: false,
-      crashed: false,
-      lastExitCode: undefined,
-      detectedUrl: undefined,
-    };
+    const runtime: ManagedServiceRuntime = { stopping: false, crashed: false };
     this.services.set(key, runtime);
     this.appendLog(key, 'system', `$ ${def.command}  (cwd: ${def.cwd})`);
-
-    const child = spawn(def.command, {
+    this.followService(key, runtime, startRun(this.runsDir, {
+      key,
+      command: def.command,
       cwd: def.cwd,
-      shell: true,
-      windowsHide: true,
-      detached: process.platform !== 'win32',
       env: { ...process.env, FORCE_COLOR: '0' },
-    });
-    runtime.child = child;
-    runtime.pid = child.pid;
-
-    const handleChunk = (stream: 'stdout' | 'stderr') => (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      this.appendLog(key, stream, text);
-      if (!runtime.detectedUrl) {
-        for (const line of stripAnsi(text).split(/\r?\n/)) {
-          const url = extractLocalUrl(line);
-          if (url) {
-            runtime.detectedUrl = url;
-            this.emitState();
-            break;
-          }
-        }
-      }
-    };
-
-    child.stdout?.on('data', handleChunk('stdout'));
-    child.stderr?.on('data', handleChunk('stderr'));
-
-    child.on('error', (err) => {
-      this.appendLog(key, 'system', `Process error: ${err.message}`);
-      runtime.crashed = true;
-      runtime.child = undefined;
-      this.emitState();
-    });
-
-    child.on('close', (code) => {
-      const wasStopping = runtime.stopping;
-      runtime.child = undefined;
-      runtime.pid = undefined;
-      runtime.lastExitCode = code;
-      runtime.stopping = false;
-      runtime.crashed = !wasStopping && code !== 0 && code !== null;
-      this.appendLog(
-        key,
-        'system',
-        wasStopping ? `Stopped (exit ${code ?? 'signal'})` : `Exited with code ${code ?? 'null'}`,
-      );
-      void this.refreshHealth().then(() => this.emitState());
-    });
+    }));
 
     this.emitState();
     // Quick follow-up health check after startup begins
     setTimeout(() => void this.refreshHealth(), 1200).unref();
     return this.computeServiceStatus(envId, def);
+  }
+
+  private followService(key: string, runtime: ManagedServiceRuntime, run: Run): void {
+    runtime.run = run;
+    runtime.pid = run.meta.pid || undefined;
+    runtime.startedAt = run.meta.startedAt;
+    runtime.detectedUrl = run.meta.detectedUrl;
+    run.watch({
+      output: (stream, text, ts) => {
+        this.appendLog(key, stream, text, ts);
+        if (runtime.detectedUrl || stream === 'system') return;
+        for (const line of stripAnsi(text).split(/\r?\n/)) {
+          const url = extractLocalUrl(line);
+          if (url) {
+            runtime.detectedUrl = url;
+            run.meta.detectedUrl = url;
+            if (!run.ended) run.save();
+            this.emitState();
+            break;
+          }
+        }
+      },
+      exit: (code) => {
+        const wasStopping = runtime.stopping;
+        runtime.run = undefined;
+        runtime.pid = undefined;
+        runtime.lastExitCode = code;
+        runtime.stopping = false;
+        runtime.crashed = !wasStopping && code !== 0 && code !== null;
+        this.appendLog(
+          key,
+          'system',
+          wasStopping ? `Stopped (exit ${code ?? 'signal'})` : `Exited with code ${code ?? 'null'}`,
+        );
+        void this.refreshHealth().then(() => this.emitState());
+      },
+    });
+  }
+
+  private followScript(key: string, runtime: ManagedScriptRuntime, run: Run): void {
+    const { state } = runtime;
+    runtime.run = run;
+    state.pid = run.meta.pid || undefined;
+    run.watch({
+      output: (stream, text, ts) => this.appendLog(key, stream, text, ts),
+      exit: (code) => {
+        runtime.run = undefined;
+        state.pid = undefined;
+        state.exitCode = code;
+        state.finishedAt = Date.now();
+        if (state.status !== 'stopped') state.status = code === 0 ? 'passed' : 'failed';
+        this.appendLog(key, 'system', `Finished with exit code ${code ?? 'null'}`);
+        this.emitState();
+      },
+    });
+  }
+
+  /** Takes back what a dashboard before this one (or another on the same settings) started. */
+  private adoptRuns(): void {
+    for (const run of findRuns(this.runsDir)) {
+      const { key, command, cwd, startedAt, args, pid } = run.meta;
+      const known = this.services.get(key) ?? this.scripts.get(key);
+      if (known?.run || this.logs.has(key)) continue;
+      this.appendLog(key, 'system', `$ ${command}  (cwd: ${cwd}, started before this dashboard, PID ${pid || 'gone'})`, startedAt);
+      if (key.startsWith('svc:')) {
+        const runtime: ManagedServiceRuntime = {};
+        this.services.set(key, runtime);
+        this.followService(key, runtime, run);
+      } else {
+        const runtime: ManagedScriptRuntime = { state: { status: 'running', startedAt, args, logKey: key } };
+        this.scripts.set(key, runtime);
+        this.followScript(key, runtime, run);
+      }
+    }
   }
 
   async stopService(envId: string, serviceId: string): Promise<ServiceStatus> {
@@ -414,22 +408,11 @@ export class DashboardManager {
     const key = this.serviceKey(envId, serviceId);
     const runtime = this.services.get(key);
     const external = this.externalMatches.get(key);
-    if (runtime?.child && runtime.pid) {
+    if (runtime?.run) {
       runtime.stopping = true;
       runtime.crashed = false;
       this.appendLog(key, 'system', `Stopping PID ${runtime.pid}...`);
-      const childRef = runtime.child;
-      const closed = new Promise<void>((resolve) => {
-        if (childRef.exitCode !== null || childRef.signalCode !== null) return resolve();
-        childRef.once('close', () => resolve());
-        setTimeout(resolve, 1500).unref();
-      });
-      childRef.stdin?.end();
-      await killProcessTree(runtime.pid);
-      await closed;
-      runtime.child = undefined;
-      runtime.pid = undefined;
-      runtime.crashed = false;
+      await runtime.run.stop();
     } else if (external?.pid && external.pid !== process.pid) {
       this.appendLog(key, 'system', `Stopping external PID ${external.pid} (port ${external.port})...`);
       await killProcessTree(external.pid);
@@ -528,9 +511,10 @@ export class DashboardManager {
     if (!info) throw new Error(`Script not found: ${scriptName}`);
     if (!info.runnable) throw new Error(`Script "${scriptName}" is not runnable from the dashboard`);
 
+    this.adoptRuns();
     const key = this.scriptKey(envId, scriptName);
     const current = this.scripts.get(key);
-    if (current?.child) {
+    if (current?.run) {
       return current.state;
     }
 
@@ -554,38 +538,13 @@ export class DashboardManager {
     this.clearLogs(key);
     this.appendLog(key, 'system', `$ ${fullCmd}  (cwd: ${env.path})`);
 
-    const child = spawn(fullCmd, {
+    this.followScript(key, runtime, startRun(this.runsDir, {
+      key,
+      command: fullCmd,
       cwd: env.path,
-      shell: true,
-      windowsHide: true,
-      detached: process.platform !== 'win32',
+      args: state.args,
       env: { ...process.env, FORCE_COLOR: '0' },
-    });
-    runtime.child = child;
-    state.pid = child.pid;
-
-    child.stdout?.on('data', (d: Buffer) => this.appendLog(key, 'stdout', d.toString('utf8')));
-    child.stderr?.on('data', (d: Buffer) => this.appendLog(key, 'stderr', d.toString('utf8')));
-
-    child.on('error', (err) => {
-      this.appendLog(key, 'system', `Process error: ${err.message}`);
-      runtime.child = undefined;
-      state.status = 'failed';
-      state.finishedAt = Date.now();
-      this.emitState();
-    });
-
-    child.on('close', (code) => {
-      runtime.child = undefined;
-      state.pid = undefined;
-      state.exitCode = code;
-      state.finishedAt = Date.now();
-      if (state.status !== 'stopped') {
-        state.status = code === 0 ? 'passed' : 'failed';
-      }
-      this.appendLog(key, 'system', `Finished with exit code ${code ?? 'null'}`);
-      this.emitState();
-    });
+    }));
 
     this.emitState();
     return state;
@@ -595,14 +554,10 @@ export class DashboardManager {
     const key = this.scriptKey(envId, scriptName);
     const runtime = this.scripts.get(key);
     if (!runtime) return undefined;
-    if (runtime.child && runtime.state.pid) {
+    if (runtime.run) {
       runtime.state.status = 'stopped';
       this.appendLog(key, 'system', `Stopping PID ${runtime.state.pid}...`);
-      await killProcessTree(runtime.state.pid);
-      runtime.child = undefined;
-      runtime.state.pid = undefined;
-      runtime.state.finishedAt = Date.now();
-      this.emitState();
+      await runtime.run.stop();
     }
     return runtime.state;
   }
@@ -679,7 +634,7 @@ export class DashboardManager {
           const runtime = this.services.get(key);
 
           // Managed service: probe its detected or default URL directly.
-          if (runtime?.child) {
+          if (runtime?.run) {
             const targetUrl = runtime.detectedUrl || def.healthUrl || def.url;
             if (!targetUrl) continue;
             tasks.push(
@@ -782,7 +737,7 @@ export class DashboardManager {
     const runtime = this.services.get(key);
     const external = this.externalMatches.get(key);
     const probe = this.health.get(key);
-    const managed = Boolean(runtime?.child);
+    const managed = Boolean(runtime?.run);
 
     // This process is serving the request that asks, so it is running by definition.
     if (def.kind === 'dashboard') {
@@ -864,13 +819,8 @@ export class DashboardManager {
 
   async dispose(): Promise<void> {
     if (this.healthTimer) clearInterval(this.healthTimer);
-    const kills: Promise<void>[] = [];
-    for (const rt of this.services.values()) {
-      if (rt.child && rt.pid) kills.push(killProcessTree(rt.pid));
-    }
-    for (const rt of this.scripts.values()) {
-      if (rt.child && rt.state.pid) kills.push(killProcessTree(rt.state.pid));
-    }
-    await Promise.all(kills);
+    const runs = [...this.services.values(), ...this.scripts.values()].flatMap((rt) => (rt.run ? [rt.run] : []));
+    if (this.stopOnExit) await Promise.all(runs.map((run) => run.stop()));
+    else for (const run of runs) run.release();
   }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Servers and commands started from the dashboard keep running when it restarts or stops, and it takes them
+  back afterwards. `DASHBOARD_STOP_ON_EXIT=1` restores the old behaviour.
 - Paired devices now stay trusted for 30 days by default instead of 7. A default already saved is kept.
 - The Devices tab says when network access is saved but needs a restart before devices can pair.
 - Commands can be pinned to the top and their descriptions collapsed; the browser remembers both.

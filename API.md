@@ -114,7 +114,7 @@ Service `state` values:
 | `POST /dashboard-api/scripts/:envId/:scriptName/run` | `{ "args": "--full" }` | Runs a runnable `package.json` script and returns `{ runState }`. |
 | `POST /dashboard-api/scripts/:envId/:scriptName/stop` | — | Stops a running script. |
 | `POST /dashboard-api/dashboard/restart` | — | Cleanly restarts the dashboard server itself. |
-| `POST /dashboard-api/dashboard/stop` | — | Stops managed services and shuts down the dashboard server. |
+| `POST /dashboard-api/dashboard/stop` | — | Shuts down the dashboard server. What it started keeps running, unless `DASHBOARD_STOP_ON_EXIT=1`. |
 
 ## Quick examples
 
