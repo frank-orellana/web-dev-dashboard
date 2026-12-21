@@ -263,7 +263,14 @@ export const en = {
     accessTlsHint:
       'Encrypts traffic on the network. Needs a certificate and its private key in PEM format, and each device must trust the certificate.',
     certHint:
-      'Creates a certificate for this PC. No authority signed it, so browsers warn about it on each device; accept the warning to continue. Create a new one if this PC gets a different network address.',
+      'Creates a certificate for this PC. Unless a device trusts it, its browser warns about it; accept the warning to continue. Create a new one if this PC gets a different network address.',
+    useAuthority: 'Sign it with a local certificate authority',
+    useAuthorityHint:
+      'Install the authority once on each device and the warnings stop, also after you create new certificates. It can only vouch for this PC and local network addresses. Keep its key (ca-key.pem) private.',
+    downloadAuthority: 'Download the authority certificate',
+    authorityExpires: (date: string) => `valid until ${date}`,
+    authorityInstall:
+      'On another device, open one of the network addresses below followed by /dashboard-api/ca.crt, or copy the file to it, and install it as a trusted certificate authority. Check that the fingerprint matches.',
     createCert: 'Create certificate for this PC',
     creatingCert: 'Creating certificate…',
     certCreated: (names: string, date: string) =>

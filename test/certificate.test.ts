@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { AccessController, validateTls } from '../server/access.ts';
-import { createSelfSignedCertificate, isUsableDnsName } from '../server/certificate.ts';
+import { createCertificateAuthority, createSelfSignedCertificate, isLocalAddress, isUsableDnsName } from '../server/certificate.ts';
 
 const made = createSelfSignedCertificate({
   dnsNames: ['localhost', 'my-pc'],
@@ -114,6 +114,55 @@ test('AccessController.createCertificate writes a usable certificate and leaves 
     // Making a certificate does not turn HTTPS on or write the settings file.
     assert.equal(existsSync(accessFile), false);
     assert.equal(access.settings().tls.enabled, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** Serves the certificate and connects as a client that trusts only the authority. Returns the error code, if any. */
+async function handshake(server: { certPem: string; keyPem: string }, ca: string, servername: string): Promise<string | undefined> {
+  const listener = https.createServer({ cert: server.certPem, key: server.keyPem }, (_req, res) => res.end('ok'));
+  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = listener.address() as AddressInfo;
+  try {
+    return await new Promise((resolve) => {
+      https
+        .get({ host: '127.0.0.1', port, servername, ca, path: '/', agent: false }, (res) => {
+          res.resume();
+          resolve(undefined);
+        })
+        .on('error', (err: NodeJS.ErrnoException) => resolve(err.code));
+    });
+  } finally {
+    listener.close();
+  }
+}
+
+test('an authority vouches for local names and addresses, and for nothing public', async () => {
+  const authority = createCertificateAuthority({ commonName: 'Test CA', dnsNames: ['localhost', 'local'], days: 30 });
+  assert.equal(new X509Certificate(authority.certPem).ca, true);
+  const issue = (dnsNames: string[], ipAddresses: string[]) =>
+    createSelfSignedCertificate({ dnsNames, ipAddresses, commonName: 'Dev Dashboard', days: 7, issuer: authority });
+
+  assert.equal(await handshake(issue(['localhost'], ['127.0.0.1', '192.168.1.20']), authority.certPem, 'localhost'), undefined);
+  assert.ok(await handshake(issue(['example.com'], []), authority.certPem, 'example.com'), 'a public name is refused');
+  assert.ok(await handshake(issue(['localhost'], ['8.8.8.8']), authority.certPem, 'localhost'), 'a public address is refused');
+  assert.equal(isLocalAddress('172.31.0.1'), true);
+  assert.equal(isLocalAddress('172.32.0.1'), false);
+});
+
+test('a later certificate is signed by the same authority', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-ca-'));
+  try {
+    const access = new AccessController(join(root, 'access.json'), {});
+    const first = access.createCertificate({ authority: true });
+    const authority = access.authorityCertificate()!;
+    const second = access.createCertificate({ authority: true });
+    assert.equal(access.authorityCertificate(), authority);
+    const signed = new X509Certificate(readFileSync(second.certFile));
+    assert.equal(signed.verify(new X509Certificate(authority).publicKey), true);
+    assert.equal(first.certFile, second.certFile);
+    assert.ok(access.describe().authority?.fingerprint);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -2,13 +2,16 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createSecureContext } from 'node:tls';
-import { createSelfSignedCertificate, isUsableDnsName } from './certificate.ts';
+import { X509Certificate } from 'node:crypto';
+import { createCertificateAuthority, createSelfSignedCertificate, isLocalAddress, isUsableDnsName } from './certificate.ts';
 import { lanAddresses } from './devices.ts';
 import { writePrivateFile } from './security.ts';
 import type { AccessSettings, AccessView, CreatedCertificate, EffectiveAccess, TlsSettings } from './types.ts';
 
 /** How long a certificate made from the Devices tab stays valid. Browsers warn about it either way. */
 export const CERTIFICATE_DAYS = 365;
+/** How long the local certificate authority stays valid: devices install it once. */
+export const AUTHORITY_DAYS = 1825;
 
 /**
  * Network access: which address the dashboard listens on, and whether it serves HTTPS.
@@ -133,28 +136,74 @@ export class AccessController {
   }
 
   /**
-   * Makes a self-signed certificate for this PC's host names and LAN addresses, saved in a tls folder beside the
-   * settings file. It does not turn HTTPS on or save the file paths: the Devices tab fills them in, and the host saves
-   * them like any other change. Making a new one replaces the old one, which takes effect on restart.
+   * Makes a certificate for this PC's host names and LAN addresses, saved in a tls folder beside the settings file.
+   * It signs itself, or is signed by the local certificate authority, which is made the first time and then reused so
+   * devices that trust it accept later certificates too. It does not turn HTTPS on or save the file paths: the
+   * Devices tab fills them in, and the host saves them like any other change. Making a new one replaces the old one,
+   * which takes effect on restart.
    */
-  createCertificate(now: Date = new Date()): CreatedCertificate {
+  createCertificate(options: { authority?: boolean; now?: Date } = {}): CreatedCertificate {
+    const now = options.now ?? new Date();
     const dnsNames = [...new Set(['localhost', hostname()])].filter(isUsableDnsName);
-    const ipAddresses = [...new Set(['127.0.0.1', ...lanAddresses()])];
+    const addresses = [...new Set(['127.0.0.1', ...lanAddresses()])];
+    // The authority may only vouch for local addresses, so a public one is left out of what it signs.
+    const ipAddresses = options.authority ? addresses.filter(isLocalAddress) : addresses;
+    const dir = join(dirname(this.filePath), 'tls');
+    mkdirSync(dir, { recursive: true });
+    const issuer = options.authority ? this.authorityKeys(dir, dnsNames, now) : undefined;
     const made = createSelfSignedCertificate({
       dnsNames,
       ipAddresses,
       commonName: 'Dev Dashboard',
       days: CERTIFICATE_DAYS,
       now,
+      issuer,
     });
-    const dir = join(dirname(this.filePath), 'tls');
-    mkdirSync(dir, { recursive: true });
     const certFile = join(dir, 'cert.pem');
     const keyFile = join(dir, 'key.pem');
     writePrivateFile(certFile, made.certPem);
     writePrivateFile(keyFile, made.keyPem);
     validateTls({ certFile, keyFile });
     return { certFile, keyFile, names: [...dnsNames, ...ipAddresses], expiresAt: made.notAfter.getTime() };
+  }
+
+  /** The saved authority, or a new one when there is none, it expires too soon, or this PC was renamed. */
+  private authorityKeys(dir: string, dnsNames: string[], now: Date): { certPem: string; keyPem: string } {
+    const certFile = join(dir, 'ca.pem');
+    const keyFile = join(dir, 'ca-key.pem');
+    const commonName = `Dev Dashboard CA (${dnsNames[dnsNames.length - 1]})`;
+    try {
+      const certPem = readFileSync(certFile, 'utf8');
+      const saved = new X509Certificate(certPem);
+      const lastsLongEnough = Date.parse(saved.validTo) > now.getTime() + CERTIFICATE_DAYS * 86_400_000;
+      if (lastsLongEnough && saved.subject === `CN=${commonName}`) return { certPem, keyPem: readFileSync(keyFile, 'utf8') };
+    } catch {
+      // none yet, or unreadable
+    }
+    const made = createCertificateAuthority({ commonName, dnsNames: [...dnsNames, 'local'], days: AUTHORITY_DAYS, now });
+    writePrivateFile(certFile, made.certPem);
+    writePrivateFile(keyFile, made.keyPem);
+    return made;
+  }
+
+  /** The authority's certificate, which devices install to trust this PC. Its key is never handed out. */
+  authorityCertificate(): string | undefined {
+    try {
+      return readFileSync(join(dirname(this.filePath), 'tls', 'ca.pem'), 'utf8');
+    } catch {
+      return undefined;
+    }
+  }
+
+  private authorityView(): AccessView['authority'] {
+    const pem = this.authorityCertificate();
+    if (!pem) return undefined;
+    try {
+      const certificate = new X509Certificate(pem);
+      return { fingerprint: certificate.fingerprint256, expiresAt: Date.parse(certificate.validTo) };
+    } catch {
+      return undefined;
+    }
   }
 
   describe(): AccessView {
@@ -164,6 +213,7 @@ export class AccessController {
       running: this.running,
       pending,
       restartRequired: !sameAccess(this.running, pending),
+      authority: this.authorityView(),
     };
   }
 

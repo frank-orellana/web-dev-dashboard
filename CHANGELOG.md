@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- HTTPS certificates can optionally be signed by a local certificate authority: install it once on a device
+  and its browser stops warning.
 - The log drawer can show earlier runs of a command or service. The last five are kept.
 
 ## 0.2.0 - 2026-12-21

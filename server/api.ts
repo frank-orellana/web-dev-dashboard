@@ -189,6 +189,21 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
     try {
       const auth = authenticate(req);
 
+      // GET /dashboard-api/ca.crt: the local authority's certificate. Open to untrusted devices, which need it before
+      // they can trust the connection. It is public; the key is never served.
+      if (method === 'GET' && path === '/ca.crt') {
+        const pem = options.access?.authorityCertificate();
+        if (!pem) {
+          sendJson(res, 404, { error: 'No local certificate authority has been made' });
+          return true;
+        }
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/x-x509-ca-cert');
+        res.setHeader('Content-Disposition', 'attachment; filename="dev-dashboard-ca.crt"');
+        res.end(pem);
+        return true;
+      }
+
       // GET /dashboard-api/auth/status (always accessible so untrusted phones can show pairing UI)
       if (method === 'GET' && path === '/auth/status') {
         sendJson(res, 200, {
@@ -517,13 +532,14 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         return true;
       }
 
-      // POST /dashboard-api/access/certificate: makes a self-signed certificate for this PC (see AccessController.createCertificate)
+      // POST /dashboard-api/access/certificate { "authority": true }: makes a certificate for this PC (see AccessController.createCertificate)
       if (method === 'POST' && path === '/access/certificate') {
         if (!options.access) {
           sendJson(res, 501, { error: 'Network access settings are not available in this server mode' });
           return true;
         }
-        sendJson(res, 200, options.access.createCertificate());
+        const body = await readBody(req);
+        sendJson(res, 200, options.access.createCertificate({ authority: body.authority === true }));
         return true;
       }
 

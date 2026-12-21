@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 
 /**
@@ -23,6 +23,31 @@ export interface CertificateOptions {
   commonName: string;
   days: number;
   now?: Date;
+  /** Signs the certificate with this authority. Without it, the certificate signs itself. */
+  issuer?: { certPem: string; keyPem: string };
+}
+
+/**
+ * The IPv4 ranges an authority made here may vouch for: loopback, private, link-local and the shared range that
+ * overlay networks such as Tailscale use. Each is [first address, prefix length].
+ */
+const LOCAL_RANGES: [string, number][] = [
+  ['127.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+  ['169.254.0.0', 16],
+  ['100.64.0.0', 10],
+];
+
+const ipv4Number = (ip: string) => ip.split('.').reduce((value, part) => value * 256 + Number(part), 0);
+
+/** True for an address inside LOCAL_RANGES. */
+export function isLocalAddress(ip: string): boolean {
+  return LOCAL_RANGES.some(([base, prefix]) => {
+    const size = 2 ** (32 - prefix);
+    return Math.floor(ipv4Number(ip) / size) === Math.floor(ipv4Number(base) / size);
+  });
 }
 
 const OID = {
@@ -32,6 +57,9 @@ const OID = {
   keyUsage: '2.5.29.15',
   extKeyUsage: '2.5.29.37',
   subjectAltName: '2.5.29.17',
+  nameConstraints: '2.5.29.30',
+  subjectKeyId: '2.5.29.14',
+  authorityKeyId: '2.5.29.35',
   serverAuth: '1.3.6.1.5.5.7.3.1',
 } as const;
 
@@ -86,6 +114,94 @@ function toPem(label: string, der: Buffer): string {
   return `-----BEGIN ${label}-----\n${body}\n-----END ${label}-----\n`;
 }
 
+const signatureAlgorithm = sequence(objectIdentifier(OID.ecdsaWithSha256));
+const distinguishedName = (commonName: string) =>
+  sequence(set(sequence(objectIdentifier(OID.commonName), utf8String(commonName))));
+const extension = (id: string, value: Buffer, critical = false): Buffer =>
+  sequence(objectIdentifier(id), ...(critical ? [tlv(0x01, Buffer.from([0xff]))] : []), octetString(value));
+
+/** Identifies a public key, so a client can tell which authority signed a certificate. */
+function keyId(key: KeyObject): Buffer {
+  return createHash('sha1').update(key.export({ format: 'der', type: 'spki' })).digest();
+}
+
+interface Unsigned {
+  subject: string;
+  issuer: string;
+  publicKey: KeyObject;
+  signingKey: KeyObject;
+  days: number;
+  now?: Date;
+  extensions: Buffer[];
+}
+
+function signCertificate(spec: Unsigned): { certPem: string; notAfter: Date } {
+  const now = spec.now ?? new Date();
+  // Starts a minute in the past so a clock that is slightly behind does not reject it at once.
+  const notBefore = new Date(now.getTime() - 60_000);
+  const notAfter = new Date(now.getTime() + spec.days * 86_400_000);
+
+  // A positive serial number: the top bit is clear and the first byte is not zero.
+  const serial = randomBytes(16);
+  serial[0] = (serial[0] & 0x7f) | 0x01;
+
+  const tbsCertificate = sequence(
+    explicit(0, Buffer.from([0x02, 0x01, 0x02])), // version 3
+    tlv(0x02, serial),
+    signatureAlgorithm,
+    distinguishedName(spec.issuer),
+    sequence(validityTime(notBefore), validityTime(notAfter)),
+    distinguishedName(spec.subject),
+    // SubjectPublicKeyInfo: the DER form of the public key is already the structure a certificate embeds.
+    spec.publicKey.export({ format: 'der', type: 'spki' }),
+    explicit(3, sequence(...spec.extensions)),
+  );
+
+  const signature = sign('sha256', tbsCertificate, spec.signingKey);
+  const certificate = sequence(tbsCertificate, signatureAlgorithm, tlv(0x03, Buffer.concat([Buffer.from([0]), signature])));
+  return { certPem: toPem('CERTIFICATE', certificate), notAfter };
+}
+
+const newKeyPair = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const exportKey = (key: KeyObject) => key.export({ format: 'pem', type: 'pkcs8' }).toString();
+
+/**
+ * A certificate authority for this PC. A device that installs it trusts every certificate it signs, so it is
+ * limited by name constraints to the host names given (and their subdomains) and to local IPv4 addresses: its key
+ * cannot be used to impersonate a public website.
+ */
+export function createCertificateAuthority(options: {
+  commonName: string;
+  dnsNames: string[];
+  days: number;
+  now?: Date;
+}): SelfSignedCertificate {
+  const { publicKey, privateKey } = newKeyPair();
+  const mask = (prefix: number) => Array.from({ length: 4 }, (_, i) => (0xff00 >> Math.max(0, Math.min(8, prefix - i * 8))) & 0xff);
+  const subtree = (name: Buffer) => sequence(name);
+  const permitted = [
+    ...options.dnsNames.map((dns) => subtree(tlv(0x82, Buffer.from(dns, 'ascii')))),
+    ...LOCAL_RANGES.map(([base, prefix]) => subtree(tlv(0x87, Buffer.from([...base.split('.').map(Number), ...mask(prefix)])))),
+  ];
+  const made = signCertificate({
+    subject: options.commonName,
+    issuer: options.commonName,
+    publicKey,
+    signingKey: privateKey,
+    days: options.days,
+    now: options.now,
+    extensions: [
+      // A certificate authority that signs server certificates only, not other authorities.
+      extension(OID.basicConstraints, sequence(tlv(0x01, Buffer.from([0xff])), tlv(0x02, Buffer.from([0]))), true),
+      // keyCertSign and cRLSign: bits 5 and 6, one unused bit.
+      extension(OID.keyUsage, Buffer.from([0x03, 0x02, 0x01, 0x06]), true),
+      extension(OID.nameConstraints, sequence(tlv(0xa0, Buffer.concat(permitted))), true),
+      extension(OID.subjectKeyId, octetString(keyId(publicKey))),
+    ],
+  });
+  return { ...made, keyPem: exportKey(privateKey) };
+}
+
 export function createSelfSignedCertificate(options: CertificateOptions): SelfSignedCertificate {
   const dnsNames = options.dnsNames;
   const ipAddresses = options.ipAddresses;
@@ -99,55 +215,37 @@ export function createSelfSignedCertificate(options: CertificateOptions): SelfSi
     if (!isIPv4(ip)) throw new Error(`Only IPv4 addresses can be listed: ${ip}`);
   }
 
-  const now = options.now ?? new Date();
-  // Starts a minute in the past so a clock that is slightly behind does not reject it at once.
-  const notBefore = new Date(now.getTime() - 60_000);
-  const notAfter = new Date(now.getTime() + options.days * 86_400_000);
-
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  // SubjectPublicKeyInfo: the DER form of the public key is already the structure a certificate embeds.
-  const subjectPublicKeyInfo = publicKey.export({ format: 'der', type: 'spki' });
-
-  // A positive serial number: the top bit is clear and the first byte is not zero.
-  const serial = randomBytes(16);
-  serial[0] = (serial[0] & 0x7f) | 0x01;
-
-  const signatureAlgorithm = sequence(objectIdentifier(OID.ecdsaWithSha256));
-  const name = sequence(set(sequence(objectIdentifier(OID.commonName), utf8String(options.commonName))));
-
-  const extension = (id: string, value: Buffer, critical = false): Buffer =>
-    sequence(objectIdentifier(id), ...(critical ? [tlv(0x01, Buffer.from([0xff]))] : []), octetString(value));
+  const { publicKey, privateKey } = newKeyPair();
+  let issuer = options.commonName;
+  let signingKey = privateKey;
+  const authorityExtensions: Buffer[] = [];
+  if (options.issuer) {
+    const authority = new X509Certificate(options.issuer.certPem);
+    issuer = /^CN=(.*)$/m.exec(authority.subject)?.[1] ?? '';
+    signingKey = createPrivateKey(options.issuer.keyPem);
+    authorityExtensions.push(extension(OID.authorityKeyId, sequence(tlv(0x80, keyId(authority.publicKey)))));
+  }
 
   const names = [
     ...dnsNames.map((dns) => tlv(0x82, Buffer.from(dns, 'ascii'))),
     ...ipAddresses.map((ip) => tlv(0x87, Buffer.from(ip.split('.').map(Number)))),
   ];
-  const extensions = sequence(
-    // Not a certificate authority.
-    extension(OID.basicConstraints, sequence(), true),
-    // Only a digital signature: a TLS server key. BIT STRING with bit 0 set and 7 unused bits.
-    extension(OID.keyUsage, Buffer.from([0x03, 0x02, 0x07, 0x80]), true),
-    extension(OID.extKeyUsage, sequence(objectIdentifier(OID.serverAuth))),
-    extension(OID.subjectAltName, sequence(...names)),
-  );
-
-  const tbsCertificate = sequence(
-    explicit(0, Buffer.from([0x02, 0x01, 0x02])), // version 3
-    tlv(0x02, serial),
-    signatureAlgorithm,
-    name, // issuer: the certificate signs itself
-    sequence(validityTime(notBefore), validityTime(notAfter)),
-    name,
-    subjectPublicKeyInfo,
-    explicit(3, extensions),
-  );
-
-  const signature = sign('sha256', tbsCertificate, privateKey);
-  const certificate = sequence(tbsCertificate, signatureAlgorithm, tlv(0x03, Buffer.concat([Buffer.from([0]), signature])));
-
-  return {
-    certPem: toPem('CERTIFICATE', certificate),
-    keyPem: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
-    notAfter,
-  };
+  const made = signCertificate({
+    subject: options.commonName,
+    issuer,
+    publicKey,
+    signingKey,
+    days: options.days,
+    now: options.now,
+    extensions: [
+      // Not a certificate authority.
+      extension(OID.basicConstraints, sequence(), true),
+      // Only a digital signature: a TLS server key. BIT STRING with bit 0 set and 7 unused bits.
+      extension(OID.keyUsage, Buffer.from([0x03, 0x02, 0x07, 0x80]), true),
+      extension(OID.extKeyUsage, sequence(objectIdentifier(OID.serverAuth))),
+      extension(OID.subjectAltName, sequence(...names)),
+      ...authorityExtensions,
+    ],
+  });
+  return { ...made, keyPem: exportKey(privateKey) };
 }

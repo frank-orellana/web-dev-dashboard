@@ -267,6 +267,8 @@ export interface AccessView {
   running: EffectiveAccess;
   pending: EffectiveAccess;
   restartRequired: boolean;
+  /** The local certificate authority, once one has been made. */
+  authority?: { fingerprint: string; expiresAt: number };
   /** Changes when the dashboard restarts. Sent by GET /access. */
   instance?: number;
   /** Why the last restart did not happen. Sent by GET /access. */

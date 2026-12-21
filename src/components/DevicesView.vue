@@ -45,6 +45,7 @@ const accessCert = ref('');
 const accessKey = ref('');
 const savingAccess = ref(false);
 const creatingCert = ref(false);
+const useAuthority = ref(false);
 const restarting = ref(false);
 /** The dashboard's new address after a restart that changed it, offered in case the browser stays here. */
 const movedTo = ref('');
@@ -261,6 +262,7 @@ function applyAccess(view: AccessView) {
   accessTls.value = view.settings.tls.enabled;
   accessCert.value = view.settings.tls.certFile ?? '';
   accessKey.value = view.settings.tls.keyFile ?? '';
+  useAuthority.value = Boolean(view.authority);
 }
 
 async function loadAccess() {
@@ -295,7 +297,8 @@ async function saveAccess() {
 async function createCertificate() {
   creatingCert.value = true;
   try {
-    const made = await dashboardApi.createAccessCertificate();
+    const made = await dashboardApi.createAccessCertificate(useAuthority.value);
+    if (access.value) access.value.authority = (await dashboardApi.getAccess()).authority;
     accessCert.value = made.certFile;
     accessKey.value = made.keyFile;
     emit('notice', 'ok', t.devices.certCreated(made.names.join(', '), formatDate(made.expiresAt)));
@@ -413,6 +416,13 @@ onUnmounted(() => {
 
         <div v-if="accessTls" class="stack" style="gap: 6px">
           <p class="small muted" style="margin: 0">{{ t.devices.certHint }}</p>
+          <div>
+            <label class="row small">
+              <input v-model="useAuthority" type="checkbox" />
+              <span>{{ t.devices.useAuthority }}</span>
+            </label>
+            <p class="small muted" style="margin: 2px 0 0 24px">{{ t.devices.useAuthorityHint }}</p>
+          </div>
           <div class="row">
             <button class="sm" type="button" :disabled="creatingCert" @click="createCertificate">
               {{ creatingCert ? t.devices.creatingCert : t.devices.createCert }}
@@ -437,6 +447,17 @@ onUnmounted(() => {
           </button>
         </div>
       </form>
+
+      <div v-if="access.authority" class="stack" style="gap: 4px; margin-top: 10px">
+        <p class="small" style="margin: 0">
+          <a href="/dashboard-api/ca.crt" download="dev-dashboard-ca.crt">{{ t.devices.downloadAuthority }}</a>
+          · {{ t.devices.authorityExpires(formatDate(access.authority.expiresAt)) }}
+        </p>
+        <p class="small muted" style="margin: 0">{{ t.devices.authorityInstall }}</p>
+        <p class="small muted" style="margin: 0; overflow-wrap: anywhere">
+          SHA-256: <code>{{ access.authority.fingerprint }}</code>
+        </p>
+      </div>
 
       <div v-if="access.restartRequired" class="row" style="margin-top: 10px">
         <span class="small" style="color: var(--warn)">{{ t.devices.restartNeeded }}</span>

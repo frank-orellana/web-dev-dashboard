@@ -265,7 +265,14 @@ export const es: DashboardMessages = {
     accessTlsHint:
       'Cifra el tráfico en la red. Necesita un certificado y su clave privada en formato PEM, y cada dispositivo debe confiar en el certificado.',
     certHint:
-      'Crea un certificado para este equipo. Ninguna autoridad lo ha firmado, así que los navegadores avisan en cada dispositivo; acepta el aviso para continuar. Crea uno nuevo si este equipo recibe otra dirección de red.',
+      'Crea un certificado para este equipo. Si un dispositivo no confía en él, su navegador avisa; acepta el aviso para continuar. Crea uno nuevo si este equipo recibe otra dirección de red.',
+    useAuthority: 'Firmarlo con una autoridad de certificación local',
+    useAuthorityHint:
+      'Instala la autoridad una vez en cada dispositivo y los avisos desaparecen, también después de crear certificados nuevos. Solo puede avalar a este equipo y a direcciones de la red local. Mantén privada su clave (ca-key.pem).',
+    downloadAuthority: 'Descargar el certificado de la autoridad',
+    authorityExpires: (date: string) => `válida hasta ${date}`,
+    authorityInstall:
+      'En otro dispositivo, abre una de las direcciones de red de abajo seguida de /dashboard-api/ca.crt, o copia el archivo, e instálalo como autoridad de certificación de confianza. Comprueba que la huella coincida.',
     createCert: 'Crear certificado para este equipo',
     creatingCert: 'Creando certificado…',
     certCreated: (names: string, date: string) =>

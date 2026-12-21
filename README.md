@@ -128,6 +128,15 @@ dashboard can use the card.
   key into the `tls` folder next to `access.json` and fills in the two paths. Save the settings to use it.
   The certificate covers `localhost`, this PC's host name and its LAN addresses at the time, so make a
   new one when the address changes.
+- **Sign it with a local certificate authority** (optional, off by default) makes an authority once, in
+  `ca.pem` and `ca-key.pem` in the same folder, and signs the certificate with it. Install the authority's
+  certificate on each device and its warnings stop, also after you make new certificates. Get it from the
+  **Download the authority certificate** link, or on another device from
+  `https://<this PC's address>:<port>/dashboard-api/ca.crt`, and compare the SHA-256 fingerprint the card
+  shows. On this PC, Windows installs it with `certutil -user -addstore Root ca.pem`. The authority can only
+  vouch for `localhost`, this PC's host name, `.local` names and private network addresses, so its key cannot
+  be used to impersonate a public website. It lasts five years; keep `ca-key.pem` private, and remove the
+  authority from your devices if you stop using it.
 
 Both settings are saved in `access.json` in `~/.web-dev-dashboard/`, or the path set in
 `DASHBOARD_ACCESS`. They take effect after the dashboard restarts; the card shows a **Restart dashboard**

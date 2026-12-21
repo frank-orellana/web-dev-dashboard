@@ -167,8 +167,8 @@ export const dashboardApi = {
     return request('/access', { method: 'PATCH', body: JSON.stringify(input) });
   },
 
-  createAccessCertificate(): Promise<CreatedCertificate> {
-    return request('/access/certificate', { method: 'POST' });
+  createAccessCertificate(authority: boolean): Promise<CreatedCertificate> {
+    return request('/access/certificate', { method: 'POST', body: JSON.stringify({ authority }) });
   },
 
   setDefaultLifetime(defaultLifetimeDays: number | null): Promise<{ settings: DeviceSettings }> {
