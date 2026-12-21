@@ -9,3 +9,6 @@ lib
 # Browser test output (pnpm test:ui)
 test-results
 playwright-report
+
+# Settings, devices and folders of `pnpm dev` (vite.config.ts), kept apart from ~/.web-dev-dashboard/
+.dev-data

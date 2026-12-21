@@ -61,6 +61,7 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
 - Use a spare port: `DASHBOARD_PORT=5299`.
 - Point the stores at temp files: `DASHBOARD_ENVIRONMENTS` and `DASHBOARD_DEVICES`. The defaults live in
   `~/.web-dev-dashboard/`, which is the user's real data.
+- `pnpm dev` already keeps its stores (environments, devices, access settings, certificate) in `.dev-data/` in this checkout, which is git-ignored. Only `pnpm serve` and the installed dashboard use `~/.web-dev-dashboard/`.
 - Stop an instance you started with `POST http://127.0.0.1:<port>/dashboard-api/dashboard/stop`. Do not
   kill processes by name; stop only the ones you started.
 - Tests must use temp directories (`mkdtemp`) and pass stores explicitly, never the default paths.
