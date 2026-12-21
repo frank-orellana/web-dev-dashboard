@@ -113,7 +113,7 @@ test('the live stream reads frames split across chunks, skips the heartbeat, and
     store.set('web-dev-dashboard-token', 'tok');
     const enc = new TextEncoder();
     const frame = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
-    const log = frame({ type: 'log', key: 'a', entry: { text: 'hi' } });
+    const log = frame({ type: 'logs', key: 'a', entries: [{ text: 'hi' }], reset: true });
     const chunks = [': heartbeat\n\n', log.slice(0, 10), log.slice(10), frame({ type: 'state', state: { n: 1 } })];
     let headers: Record<string, string> = {};
     let calls = 0;
@@ -134,13 +134,13 @@ test('the live stream reads frames split across chunks, skips the heartbeat, and
     try {
       const stop = dashboardApi.subscribe({
         onState: (s) => got.push(['state', s]),
-        onLog: (k, e) => got.push(['log', k, e]),
+        onLogs: (k, e, reset) => got.push(['logs', k, e, reset]),
         onConnectionChange: (c) => connection.push(c),
       });
       await new Promise((r) => setTimeout(r, 100));
       stop();
       assert.equal(headers.Authorization, 'Bearer tok');
-      assert.deepEqual(got, [['log', 'a', { text: 'hi' }], ['state', { n: 1 }]]);
+      assert.deepEqual(got, [['logs', 'a', [{ text: 'hi' }], true], ['state', { n: 1 }]]);
       assert.deepEqual(connection.slice(0, 2), [true, false], 'connected, then noticed the end of the stream');
       const after = calls;
       await new Promise((r) => setTimeout(r, 1300));
@@ -170,7 +170,7 @@ test('the page hears once that its access ended, from a request or the live stre
         return refused();
       }) as typeof fetch;
       try {
-        const stop = dashboardApi.subscribe({ onState: () => {}, onLog: () => {} });
+        const stop = dashboardApi.subscribe({ onState: () => {}, onLogs: () => {} });
         await new Promise((r) => setTimeout(r, 1300));
         stop();
       } finally {

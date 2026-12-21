@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { createFileReader } from './fileCache.ts';
 import { recognizeCommand } from './recognize.ts';
 import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
@@ -23,13 +24,12 @@ interface PkgJson {
   scripts?: Record<string, string>;
 }
 
+// package.json, the manifest and the command docs are read for every snapshot.
+const readJsonFile = createFileReader((content) => JSON.parse(content) as unknown);
+const readToolsDoc = createFileReader(parseToolsDoc);
+
 function readJson<T>(filePath: string): T | undefined {
-  try {
-    if (!existsSync(filePath)) return undefined;
-    return JSON.parse(readFileSync(filePath, 'utf8')) as T;
-  } catch {
-    return undefined;
-  }
+  return readJsonFile(filePath) as T | undefined;
 }
 
 export function loadManifest(dir: string): DevDashboardManifest | undefined {
@@ -269,9 +269,7 @@ export function discoverScripts(dir: string): ScriptInfo[] {
 
   const manifest = loadManifest(dir);
   const commandDocsPath = manifest?.commandDocs ? join(dir, manifest.commandDocs) : undefined;
-  const docMap = commandDocsPath && existsSync(commandDocsPath)
-    ? parseToolsDoc(readFileSync(commandDocsPath, 'utf8'))
-    : new Map<string, string>();
+  const docMap = (commandDocsPath && readToolsDoc(commandDocsPath)) || new Map<string, string>();
 
   return Object.entries(pkg.scripts).map(([name, command]) =>
     classifyScript(name, command, docMap, manifest?.scripts?.[name]),

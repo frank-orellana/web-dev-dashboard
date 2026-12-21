@@ -272,11 +272,12 @@ export const dashboardApi = {
     return request(`/logs/${encodeURIComponent(key)}`, { method: 'DELETE' });
   },
 
+  /** Live updates, with the lines of `logKey`'s log when one is open: all it holds first, then new ones. */
   subscribe(handlers: {
     onState: (state: DashboardStateSnapshot) => void;
-    onLog: (key: string, entry: LogEntry) => void;
+    onLogs: (key: string, entries: LogEntry[], reset: boolean) => void;
     onConnectionChange?: (connected: boolean) => void;
-  }): () => void {
+  }, logKey = ''): () => void {
     // A fetch stream, not EventSource: EventSource cannot send the Authorization header.
     const controller = new AbortController();
     let stopped = false;
@@ -291,9 +292,9 @@ export const dashboardApi = {
       try {
         const msg = JSON.parse(data) as
           | { type: 'state'; state: DashboardStateSnapshot }
-          | { type: 'log'; key: string; entry: LogEntry };
+          | { type: 'logs'; key: string; entries: LogEntry[]; reset?: boolean };
         if (msg.type === 'state') handlers.onState(msg.state);
-        else if (msg.type === 'log') handlers.onLog(msg.key, msg.entry);
+        else if (msg.type === 'logs') handlers.onLogs(msg.key, msg.entries, msg.reset === true);
       } catch {
         // ignore malformed frames
       }
@@ -312,7 +313,7 @@ export const dashboardApi = {
       let delay = 1000;
       while (!stopped) {
         try {
-          const res = await fetch('/dashboard-api/events', {
+          const res = await fetch(`/dashboard-api/events?log=${encodeURIComponent(logKey)}`, {
             headers: authHeaders(),
             signal: controller.signal,
           });

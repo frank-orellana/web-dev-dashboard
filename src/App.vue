@@ -134,12 +134,15 @@ function setNotice(kind: 'ok' | 'bad', msg: string) {
 async function openLogs(logKey: string, title: string) {
   openLogKey.value = logKey;
   openLogTitle.value = title;
-  try {
-    const res = await dashboardApi.getLogs(logKey);
-    logEntries.value = res.entries;
-  } catch (err) {
-    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
-  }
+  logEntries.value = [];
+  // The stream carries only the open log, so it is reopened for this one.
+  startStream();
+}
+
+function closeLogs() {
+  openLogKey.value = null;
+  // No log is open: stop receiving one.
+  startStream();
 }
 
 async function clearOpenLogs() {
@@ -352,15 +355,14 @@ function startStream() {
     onState: (next) => {
       state.value = next;
     },
-    onLog: (key, entry) => {
-      if (openLogKey.value === key) {
-        logEntries.value = [...logEntries.value.slice(-499), entry];
-      }
+    onLogs: (key, entries, reset) => {
+      if (openLogKey.value !== key) return;
+      logEntries.value = (reset ? entries : [...logEntries.value, ...entries]).slice(-500);
     },
     onConnectionChange: (isConn) => {
       connected.value = isConn;
     },
-  });
+  }, openLogKey.value ?? '');
 }
 
 async function initAuthenticatedSession() {
@@ -655,7 +657,7 @@ onUnmounted(() => {
       :title="openLogTitle"
       :entries="logEntries"
       @clear="clearOpenLogs"
-      @close="openLogKey = null"
+      @close="closeLogs"
     />
     </template>
   </div>

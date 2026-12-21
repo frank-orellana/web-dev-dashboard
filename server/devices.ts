@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { createFileReader } from './fileCache.ts';
 import { writePrivateFile } from './security.ts';
 import type { DeviceSettings, PairingChallenge, TrustedDeviceInfo } from './types.ts';
 
@@ -185,6 +186,9 @@ export class DeviceStore {
   readonly filePath: string;
   private challenges = new Map<string, PairingChallenge>();
 
+  /** Parsed once per change of the file: a paired device's every request is checked against it. */
+  private readonly readStored = createFileReader((content) => JSON.parse(content) as Partial<StoredDevicesFile>);
+
   constructor(filePath = defaultDevicesPath()) {
     this.filePath = filePath;
   }
@@ -192,8 +196,8 @@ export class DeviceStore {
   private readFile(): FileContents {
     const fallback: FileContents = { devices: [], defaultLifetimeDays: DEFAULT_LIFETIME_DAYS };
     try {
-      if (!existsSync(this.filePath)) return fallback;
-      const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<StoredDevicesFile>;
+      const parsed = this.readStored(this.filePath);
+      if (!parsed) return fallback;
       const devices = Array.isArray(parsed.devices)
         ? parsed.devices
             .filter(

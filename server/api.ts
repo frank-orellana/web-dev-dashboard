@@ -13,6 +13,7 @@ import {
   isLocalRequest,
   validateLifetimeDays,
 } from './devices.ts';
+import type { LogEntry } from './types.ts';
 import type { DashboardManager } from './processManager.ts';
 import type { CustomServiceDef, EffectiveAccess, NetworkInfo, TrustedDeviceInfo } from './types.ts';
 
@@ -55,6 +56,8 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 }
 
 const MAX_BODY_BYTES = 512_000;
+/** New log lines are sent to a stream that asked for one log at most this often. */
+const LOG_BATCH_MS = 100;
 /** How often a busy event stream checks that its device is still trusted (revoked elsewhere, or expired). */
 const STREAM_RECHECK_MS = 1000;
 
@@ -384,6 +387,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         let checkedAt = Date.now();
         let open = true;
         let unsubscribe = () => {};
+        let flush: ReturnType<typeof setTimeout> | undefined;
         // Keeps the connection open through proxies. `send` is defined below and first runs after 20 seconds.
         const heartbeat = setInterval(() => send(': ping\n\n'), 20_000);
         heartbeat.unref();
@@ -392,6 +396,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
           if (!open) return;
           open = false;
           clearInterval(heartbeat);
+          clearTimeout(flush);
           unsubscribe();
           if (deviceId) deviceStreams.delete(stream);
           res.end();
@@ -412,14 +417,30 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         const writeEvent = (payload: unknown) => send(`data: ${JSON.stringify(payload)}\n\n`);
         writeEvent({ type: 'state', state: snapshotWithNet() });
 
+        // `?log=<key>` asks for that log only (none when empty): first what is buffered, then new lines in batches.
+        // Without it the stream carries every line of every log, one event each.
+        const logKey = url.searchParams.get('log');
+        let batch: LogEntry[] = [];
+        const queueLine = (entry: LogEntry) => {
+          batch.push(entry);
+          flush ??= setTimeout(() => {
+            writeEvent({ type: 'logs', key: logKey, entries: batch });
+            batch = [];
+            flush = undefined;
+          }, LOG_BATCH_MS);
+        };
+        if (logKey) writeEvent({ type: 'logs', key: logKey, entries: manager.getLogs(logKey), reset: true });
+
         unsubscribe = manager.subscribe((ev) => {
           if (ev.type === 'state') {
             writeEvent({
               type: 'state',
               state: { ...ev.state, network: buildNetworkInfo(req, auth) },
             });
-          } else {
+          } else if (logKey === null) {
             writeEvent(ev);
+          } else if (ev.key === logKey) {
+            queueLine(ev.entry);
           }
         });
 
