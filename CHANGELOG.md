@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-21
 
 - Favorite commands are shared by every device and listed in their own section.
 - The address follows the tab, environment and open log, so refresh and Back work.
@@ -8,7 +8,7 @@
   back afterwards. `DASHBOARD_STOP_ON_EXIT=1` restores the old behaviour.
 - Paired devices now stay trusted for 30 days by default instead of 7. A default already saved is kept.
 - The Devices tab says when network access is saved but needs a restart before devices can pair.
-- Commands can be pinned to the top and their descriptions collapsed; the browser remembers both.
+- Command descriptions can be collapsed; each browser remembers that.
 - The header has icon buttons beside the title and fits a phone screen.
 - Fixed: opening the dashboard on this PC by its network address asked it to pair like another device.
 - Fixed: on a phone, a command with arguments squeezed its description into a narrow column.
