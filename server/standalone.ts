@@ -110,8 +110,6 @@ const store = new EnvironmentStore(defaultRepoRoot);
 const devices = new DeviceStore();
 const manager = new DashboardManager(store, { self: { root: dashboardDir, port: PORT, protocol: running.protocol } });
 
-let server: http.Server | https.Server;
-
 const restartSelf = async () => {
   console.log('Restarting the dev dashboard...');
   await new Promise<void>((done) => server.close(() => done()));
@@ -175,7 +173,7 @@ const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse
     .pipe(res);
 };
 
-server = running.tls
+const server: http.Server | https.Server = running.tls
   ? https.createServer(
       { cert: readFileSync(running.tls.certFile), key: readFileSync(running.tls.keyFile) },
       handleRequest,

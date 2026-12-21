@@ -375,7 +375,9 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         let checkedAt = Date.now();
         let open = true;
         let unsubscribe = () => {};
-        let heartbeat: ReturnType<typeof setInterval> | undefined;
+        // Keeps the connection open through proxies. `send` is defined below and first runs after 20 seconds.
+        const heartbeat = setInterval(() => send(': ping\n\n'), 20_000);
+        heartbeat.unref();
 
         const close = () => {
           if (!open) return;
@@ -411,8 +413,6 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
             writeEvent(ev);
           }
         });
-        heartbeat = setInterval(() => send(': ping\n\n'), 20_000);
-        heartbeat.unref();
 
         req.on('close', close);
         return true;

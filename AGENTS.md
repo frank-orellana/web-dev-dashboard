@@ -28,7 +28,8 @@ and how to use it; this file says how to change it.
 - `e2e/`: Playwright browser tests (`pnpm test:ui`) with `playwright.config.ts` at the root. `e2e/serve.ts` starts
   the real server on throwaway data (port 48391), so tests never touch `~/.web-dev-dashboard/`.
 - `scripts/smoke-package.mjs`: packs the package, installs it in an empty folder and runs its bin.
-- `.github/workflows/ci.yml`: tests on Linux, Windows and macOS; browser tests and the package check on Linux and Windows.
+- `eslint.config.js`: lint rules. The `no-restricted-syntax` rules there are the "TypeScript and Node" rules below, enforced.
+- `.github/workflows/ci.yml`: lint; tests on Linux, Windows and macOS; browser tests and the package check on Linux and Windows.
 - `API.md`: HTTP API reference. `dev-dashboard.schema.json`: the `dev-dashboard.json` schema.
 - `dist/`: built UI. Git-ignored; `pnpm serve` serves it.
 - `lib/`: compiled server for the published package. Git-ignored; `pnpm build:lib` writes it. `bin` and
@@ -41,6 +42,7 @@ and how to use it; this file says how to change it.
 pnpm install
 pnpm dev            # UI with hot reload; the dashboard runs inside Vite
 pnpm serve          # standalone dashboard on DASHBOARD_PORT (default 5190)
+pnpm lint           # ESLint (TypeScript and Vue); also enforces `import type` and bans enum, namespace and parameter properties
 pnpm test           # unit tests; no project needed
 pnpm test:ui        # browser tests (builds dist/ first); needs `pnpm exec playwright install chromium` once
 pnpm smoke:package  # npm pack, install the tarball in an empty folder, run its bin
@@ -96,12 +98,13 @@ If `pnpm add` crashes with an out-of-memory error on Windows, run the version pi
 
 ## Verify before saying done
 
-1. `pnpm test`
-2. `pnpm build`
-3. `pnpm test:ui` if anything under `src/` or the API changed. It builds the UI itself.
+1. `pnpm lint`
+2. `pnpm test`
+3. `pnpm build`
+4. `pnpm test:ui` if anything under `src/` or the API changed. It builds the UI itself.
    If you changed `package.json`, `bin`, `exports` or the server's files, also run `pnpm smoke:package`:
    the source tree alone does not show whether the published package works.
-4. For server behavior, run `pnpm serve` on a spare port and query `/dashboard-api/services` or
+5. For server behavior, run `pnpm serve` on a spare port and query `/dashboard-api/services` or
    `/dashboard-api/state`.
 
 The browser tests cover the pages with network access off. They do not cover the pairing form (it appears only

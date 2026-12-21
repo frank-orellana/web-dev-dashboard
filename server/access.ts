@@ -39,7 +39,7 @@ export function validateTls(tls: { certFile?: string; keyFile?: string }): void 
     createSecureContext({ cert: readFileSync(tls.certFile), key: readFileSync(tls.keyFile) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`The certificate and the private key do not match or cannot be read: ${reason}`);
+    throw new Error(`The certificate and the private key do not match or cannot be read: ${reason}`, { cause: err });
   }
 }
 
