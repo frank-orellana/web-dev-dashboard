@@ -123,7 +123,7 @@ test('a change to the saved access takes effect on restart and is reported as pe
   }
 });
 
-test('over HTTPS the dashboard serves its API, sets Secure on the device cookie, and keeps host-only routes local', { skip: !hasOpenssl }, async () => {
+test('over HTTPS the dashboard serves its API, leaves the tool cookie usable by HTTP tools, and keeps host-only routes local', { skip: !hasOpenssl }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dashboard-https-'));
   const pair = makeCert(dir, 'serve');
   const manager = new DashboardManager(new EnvironmentStore(dir, join(dir, 'environments.json')), {
@@ -177,7 +177,7 @@ test('over HTTPS the dashboard serves its API, sets Secure on the device cookie,
     assert.equal(hostView.status, 200);
     assert.equal((hostView.json.running as { protocol: string }).protocol, 'https');
 
-    // A paired phone pairs over HTTPS, and the cookie is marked Secure.
+    // A paired phone pairs over HTTPS, and the tool cookie is not marked Secure, so HTTP tools get it too.
     const { code } = devices.createPairingChallenge();
     const paired = await request({
       path: '/devices/pair',
@@ -188,7 +188,7 @@ test('over HTTPS the dashboard serves its API, sets Secure on the device cookie,
     assert.equal(paired.status, 200);
     const setCookie = String(paired.headers['set-cookie'] ?? '');
     assert.match(setCookie, new RegExp(`${TOOL_COOKIE_NAME}=`));
-    assert.match(setCookie, /; Secure/);
+    assert.doesNotMatch(setCookie, /; Secure/);
 
     // The phone cannot read or change the access settings.
     const phoneView = await request({ path: '/access', headers: { 'x-test-remote': '192.168.1.60', authorization: `Bearer ${String(paired.json.token)}` } });

@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { TLSSocket } from 'node:tls';
 import { type AccessController, resolveAccess } from './access.ts';
 import { PairingLimiter } from './pairingLimit.ts';
 import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
@@ -235,11 +234,11 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         // The cookie holds the tool token, not the dashboard token. It lasts as long as the device is trusted; the
         // server checks expiry on every request too.
         const maxAge = cookieMaxAgeSeconds(device.expiresAt);
-        // Over HTTPS the cookie is sent only on HTTPS requests. Over plain HTTP it cannot be marked Secure.
-        const secure = (req.socket as TLSSocket).encrypted === true ? '; Secure' : '';
+        // Never Secure, also with HTTPS on: the tools that use the guard are often served over plain HTTP, and a
+        // browser would keep a Secure cookie from them. It opens those tools only, not the dashboard.
         res.setHeader(
           'Set-Cookie',
-          `${TOOL_COOKIE_NAME}=${encodeURIComponent(toolToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`,
+          `${TOOL_COOKIE_NAME}=${encodeURIComponent(toolToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
         );
         // Both secrets are returned once. The page keeps `token` and sends it as Authorization: Bearer <token>, as do
         // scripts and agents. `toolToken` is for tools that use the guard, when the client is not a browser.

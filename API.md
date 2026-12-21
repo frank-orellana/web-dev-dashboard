@@ -65,7 +65,7 @@ Restart the dashboard with `POST /dashboard-api/dashboard/restart` to apply a ch
 
 `GET /dashboard-api/access` also returns `instance`, which changes when the dashboard restarts, and `restartError` when the last restart did not happen (the old process then keeps serving).
 
-With HTTPS on, the tool cookie gets the `Secure` attribute, so browsers send it only over HTTPS.
+The tool cookie is not marked `Secure`, also with HTTPS on, so that browsers send it to guarded tools served over plain HTTP. The dashboard token is unaffected: it is never a cookie.
 
 ### Logs, scripts & dashboard lifecycle
 

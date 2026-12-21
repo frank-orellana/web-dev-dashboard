@@ -290,7 +290,8 @@ port when that is not the default.
 
 - **The tool cookie reaches every server on this PC's address.** Cookies ignore ports, so a paired
   phone sends its tool token to any web server it opens on this PC's address. A server that is not yours
-  could log it and open the tools that use the guard as that device. It cannot control the dashboard:
+  could log it and open the tools that use the guard as that device. It is sent over plain HTTP too, so that tools served that way work: with a tool on `http://`,
+  someone watching the network can copy it even when the dashboard uses HTTPS. It cannot control the dashboard:
   the dashboard takes only the other token, which stays in the dashboard page's local storage. Revoke a
   device you no longer use.
 - **Pages on any port of this PC count as the same site.** The dashboard checks the full origin, but the
