@@ -18,7 +18,7 @@ export const TOOL_COOKIE_NAME = 'web_dev_dashboard_tool';
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Lifetime given to new devices until the owner changes it. */
-export const DEFAULT_LIFETIME_DAYS = 7;
+export const DEFAULT_LIFETIME_DAYS = 30;
 export const MAX_LIFETIME_DAYS = 3650;
 export const MAX_DEVICE_NAME_LENGTH = 60;
 /** Cookie lifetime for devices that never expire. The server still checks the token on each request. */

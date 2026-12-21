@@ -2,7 +2,7 @@
 
 A dashboard that runs on your PC and shows everything a project starts while you work on it: its
 dev and preview servers, its package.json scripts, and the other copies of the project on disk.
-It listens on this PC only until you turn on network access, so phones and tablets on the same Wi-Fi
+It listens on this PC only until you turn on network access, so other computers, phones and tablets
 can open it only once you do and they are paired.
 
 <img width="1923" height="1194" alt="image" src="https://github.com/user-attachments/assets/210f6086-0755-4edc-92c8-fbf43adca701" />
@@ -16,8 +16,8 @@ can open it only once you do and they are paired.
   that publish or ask questions are left to Apps & Health or your terminal.
 - **Environments:** the project folder plus any other checkout or worktree you register, so you can
   see which copy is running.
-- **Devices:** turn on network access (optionally HTTPS), pair a phone or tablet with a QR code or a
-  six-digit code, and revoke it later. Everything in this tab is managed on the PC that runs the
+- **Devices:** turn on network access (optionally HTTPS), pair another computer, phone or tablet with a
+  link, QR code or six-digit code, and revoke it later. Everything in this tab is managed on the PC that runs the
   dashboard.
 
 ## Set it up with an AI agent
@@ -80,23 +80,23 @@ When the managed folder is the dashboard's own folder, the dashboard lists itsel
 shows as running, with an Open button, because it is the process serving the page. Restart or stop
 it from the header.
 
-## Pair a phone or tablet
+## Pair another device
 
 Pairing lets a device control the dashboard. Localhost is always trusted; every other device must
-be paired once. Phones can pair only after network access is on (see
+be paired once. Other devices can pair only after network access is on (see
 [Network access and HTTPS](#network-access-and-https)).
 
 1. On the PC, open **Devices**, turn on **Allow devices on the network** under **Network access**,
    save, and restart the dashboard. Then choose **Generate Pairing Code**.
-2. Scan the QR code with the phone's camera. The phone opens the dashboard and pairs itself.
-   Or open the LAN address on the phone and type the six-digit code.
+2. On the other device, open the pairing link, or scan the QR code with a phone's camera. The
+   dashboard opens and pairs itself. Or open the LAN address there and type the six-digit code.
 
 A code or QR code works once and expires after five minutes. If the PC has more than one LAN
-address (Wi-Fi, a virtual adapter, a VPN), pick the one the phone can reach from the **Address in
+address (Wi-Fi, a virtual adapter, a VPN), pick the one the other device can reach from the **Address in
 the QR code** list. The device list refreshes every 30 seconds while a code is on screen; **Refresh**
 updates it at any time.
 
-A paired device stays trusted for **7 days** by default. Change that for devices paired from now on
+A paired device stays trusted for **30 days** by default. Change that for devices paired from now on
 with **Lifetime for new devices**, or set a lifetime for one device, including **Never expires**.
 An expired device stays in the list marked **Expired** and cannot connect until you give it a new
 lifetime. Use **Rename** to change a device's name, and **Revoke** to remove access at once.
@@ -110,7 +110,7 @@ dashboard can use the card.
 - **Allow devices on the network** makes the dashboard listen on every network interface. The LAN
   addresses it finds appear under **Devices**, and the pairing code and QR code become available.
 - **Use HTTPS** serves the dashboard over HTTPS. Enter the path to a certificate file and its private
-  key, both in PEM format. The dashboard checks that they load before it saves the change. Phones must
+  key, both in PEM format. The dashboard checks that they load before it saves the change. Each device must
   trust the certificate. A self-signed certificate shows a warning on each device until it is installed
   there. The card can make one for this PC: **Create certificate for this PC** writes a certificate and
   key into the `tls` folder next to `access.json` and fills in the two paths. Save the settings to use it.

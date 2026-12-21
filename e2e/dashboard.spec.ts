@@ -108,8 +108,8 @@ test('the Devices tab explains that pairing needs network access', async ({ page
   await tab(page, /^Devices/).click();
   await expect(page.getByRole('heading', { name: 'Trusted Devices & LAN Access' })).toBeVisible();
   await expect(page.getByText('This PC only')).toBeVisible();
-  // The dashboard listens on this PC only, so there is nothing to pair a phone with yet.
-  await expect(page.getByText('Turn on network access above to pair a phone or tablet.')).toBeVisible();
+  // The dashboard listens on this PC only, so there is no other device to pair yet.
+  await expect(page.getByText('To pair another device, turn on network access above, save, and restart the dashboard.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Generate Pairing Code' })).toHaveCount(0);
 });
 
@@ -119,6 +119,8 @@ test('saving network access asks for a restart and does not change what is runni
   await page.getByRole('button', { name: 'Save settings' }).click();
   await expect(page.getByText('Network settings saved.')).toBeVisible();
   await expect(page.getByText('Restart the dashboard to apply these settings.')).toBeVisible();
+  // Pairing says why it is not offered yet.
+  await expect(page.getByText('Network access is saved but not running yet.')).toBeVisible();
   // Still this PC only until the restart: the saved setting is for the next start.
   await expect(page.getByText('This PC only')).toBeVisible();
 });

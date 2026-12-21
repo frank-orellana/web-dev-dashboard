@@ -52,7 +52,7 @@ export const es: DashboardMessages = {
     tabApps: 'Inicia, detiene, reinicia, abre y supervisa la salud de las apps del entorno activo.',
     tabCommands: 'Explora los scripts documentados de package.json y ejecuta tareas puntuales.',
     tabEnvironments: 'Cambia entre repositorios locales o registra otras carpetas en este equipo.',
-    tabDevices: 'Consulta las URLs de red local y empareja o revoca teléfonos de confianza.',
+    tabDevices: 'Consulta las URLs de red local y empareja o revoca dispositivos de confianza en tu red.',
     envSwitcher: 'Cambia qué entorno local se muestra en Apps y Comandos.',
     healthyPill: 'Total de servicios activos en todos los entornos registrados.',
     startingPill: 'Total de servicios iniciándose en todos los entornos.',
@@ -197,7 +197,7 @@ export const es: DashboardMessages = {
   },
   devices: {
     title: 'Dispositivos de Confianza y Red Local',
-    lede: 'Localhost siempre tiene acceso. Empareja teléfonos o tabletas en la misma red Wi-Fi con un código de un solo uso para que solo tus dispositivos controlen este panel.',
+    lede: 'Localhost siempre tiene acceso. Empareja otros dispositivos de tu red (ordenadores, teléfonos, tabletas) con un código de un solo uso para que solo tus dispositivos controlen este panel.',
     lanTitle: 'Dirección de Red (Misma Wi-Fi)',
     lanEmpty: 'No se detectó ninguna dirección IPv4 local.',
     pairTitle: 'Emparejar Nuevo Dispositivo',
@@ -206,12 +206,12 @@ export const es: DashboardMessages = {
     generateCode: 'Generar Código',
     generating: 'Generando…',
     codeReady: 'Código de un solo uso (válido 5 min)',
-    pairInstructions: 'Escanea el código QR con tu teléfono, o abre la URL local e ingresa el código. Cada uno funciona una vez, durante 5 minutos.',
+    pairInstructions: 'En el otro dispositivo, abre el enlace o escanea el código QR, o abre una dirección de red local e ingresa el código. El enlace y el código funcionan una vez, durante 5 minutos.',
     pairWarning:
       'Advertencia: un dispositivo emparejado puede ejecutar comandos en este equipo, con tu cuenta de usuario, en cualquier carpeta que gestione este panel. Empareja solo dispositivos tuyos y de confianza.',
     qrAlt: 'Código QR del enlace de emparejamiento',
     qrAddress: 'Dirección en el código QR',
-    qrNeedsLan: 'Un teléfono solo puede llegar a este panel por una dirección de red local.',
+    qrNeedsLan: 'Otro dispositivo solo puede llegar a este panel por una dirección de red local.',
     directLink: 'Enlace directo de emparejamiento',
     copy: 'Copiar',
     copied: 'Copiado',
@@ -258,7 +258,7 @@ export const es: DashboardMessages = {
     accessLanHint: 'Teléfonos y tabletas pueden emparejarse y abrir el panel en las direcciones de red local que se muestran abajo.',
     accessTls: 'Usar HTTPS',
     accessTlsHint:
-      'Cifra el tráfico en la red. Necesita un certificado y su clave privada en formato PEM, y los teléfonos deben confiar en el certificado.',
+      'Cifra el tráfico en la red. Necesita un certificado y su clave privada en formato PEM, y cada dispositivo debe confiar en el certificado.',
     certHint:
       'Crea un certificado para este equipo. Ninguna autoridad lo ha firmado, así que los navegadores avisan en cada dispositivo; acepta el aviso para continuar. Crea uno nuevo si este equipo recibe otra dirección de red.',
     createCert: 'Crear certificado para este equipo',
@@ -275,7 +275,9 @@ export const es: DashboardMessages = {
     restartingNow: 'Reiniciando…',
     httpWarning:
       'Esta dirección de red usa HTTP sin cifrar. Los códigos de emparejamiento y los tokens de dispositivo viajan sin cifrar, así que cualquiera que pueda observar esta red podría copiar uno y controlar este equipo. Activa HTTPS en Acceso a la red arriba, o empareja solo en una red de confianza.',
-    lanOffHint: 'Activa el acceso a la red arriba para emparejar un teléfono o una tableta.',
+    lanOffHint: 'Para emparejar otro dispositivo, activa el acceso a la red arriba, guarda y reinicia el panel.',
+    lanUnsavedHint: 'Guarda los ajustes de red y reinicia el panel para emparejar otro dispositivo.',
+    lanPendingHint: 'El acceso a la red está guardado pero aún no activo. Reinicia el panel para emparejar otro dispositivo.',
     hostOnly: 'Los dispositivos se gestionan en el equipo que ejecuta el panel. Aquí puedes ver la lista. La red solo se configura allí, y cambiar HTTPS reinicia las vinculaciones.',
   },
   pairing: {

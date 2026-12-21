@@ -25,7 +25,7 @@ const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const ALL_INTERFACE_HOSTS = ['0.0.0.0', '::'];
 
 const devices = ref<TrustedDeviceInfo[]>([]);
-const defaultLifetime = ref<number | null>(7);
+const defaultLifetime = ref<number | null>(30);
 const activeChallenge = ref<PairingChallenge | null>(null);
 const network = ref<NetworkInfo | null>(null);
 const label = ref('');
@@ -85,6 +85,16 @@ const defaultChoices = computed<(number | null)[]>(() => {
 const accessOverridden = computed(
   () => !!access.value && (access.value.pending.hostOverridden || access.value.pending.tlsOverridden),
 );
+
+/** Network access is saved but takes a restart to run. */
+const lanPending = computed(() => !!access.value?.restartRequired && access.value.pending.lanEnabled);
+
+/** Why pairing is not offered yet, and what to do next. */
+const lanOffMessage = computed(() => {
+  if (lanPending.value) return t.devices.lanPendingHint;
+  if (accessLan.value && access.value && !access.value.settings.lan) return t.devices.lanUnsavedHint;
+  return t.devices.lanOffHint;
+});
 
 watch(
   directPairUrl,
@@ -505,7 +515,10 @@ onUnmounted(() => {
       </div>
     </form>
     <div v-else-if="isHost" class="card">
-      <p class="small muted">{{ t.devices.lanOffHint }}</p>
+      <p class="small muted">{{ lanOffMessage }}</p>
+      <button v-if="lanPending" class="primary" type="button" :disabled="restarting" @click="restartNow">
+        {{ restarting ? t.devices.restartingNow : t.devices.restartNow }}
+      </button>
     </div>
 
     <div v-if="isHost" class="card">

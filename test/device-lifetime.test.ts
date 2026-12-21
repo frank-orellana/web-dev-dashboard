@@ -27,18 +27,18 @@ function withStore(run: (store: DeviceStore, filePath: string) => void): void {
   }
 }
 
-test('a new device expires after the default lifetime of 7 days', () => {
+test('a new device expires after the default lifetime of 30 days', () => {
   withStore((store) => {
     assert.equal(store.defaultLifetimeDays(), DEFAULT_LIFETIME_DAYS);
     const now = 1_000_000;
     const { code } = store.createPairingChallenge(undefined, now);
     const { device, rawToken } = store.redeemPairing({ code }, now);
 
-    assert.equal(device.expiresAt, now + 7 * DAY);
+    assert.equal(device.expiresAt, now + 30 * DAY);
     assert.equal(device.expired, false);
-    assert.equal(store.verifyToken(rawToken, now + 7 * DAY - 1)?.id, device.id);
-    assert.equal(store.verifyToken(rawToken, now + 7 * DAY), undefined, 'the token stops working at expiry');
-    assert.equal(store.list(now + 7 * DAY)[0].expired, true, 'an expired device stays listed as expired');
+    assert.equal(store.verifyToken(rawToken, now + 30 * DAY - 1)?.id, device.id);
+    assert.equal(store.verifyToken(rawToken, now + 30 * DAY), undefined, 'the token stops working at expiry');
+    assert.equal(store.list(now + 30 * DAY)[0].expired, true, 'an expired device stays listed as expired');
   });
 });
 
@@ -87,7 +87,7 @@ test('one device can get a new lifetime, and an expired device is trusted again'
   });
 });
 
-test('a device paired before lifetimes existed stays trusted, and the default is 7 days', () => {
+test('a device paired before lifetimes existed stays trusted, and the default is 30 days', () => {
   withStore((_store, filePath) => {
     mkdirSync(join(filePath, '..'), { recursive: true });
     // The old file format: no settings, no expiresAt, no expired flag.

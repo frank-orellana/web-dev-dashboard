@@ -260,7 +260,7 @@ server.listen(PORT, running.host, () => {
       console.log(`LAN (trusted devices): ${url}`);
     }
   } else {
-    console.log('Only this PC can reach the dashboard. Turn on network access in the Devices tab to pair phones.');
+    console.log('Only this PC can reach the dashboard. Turn on network access in the Devices tab to pair other devices.');
   }
   console.log(`Primary workspace: ${defaultRepoRoot}`);
   // Tell the process that restarted into this one that it can end.
