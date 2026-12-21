@@ -2,17 +2,20 @@
 import { computed, reactive, ref } from 'vue';
 import type { ScriptCategory, ScriptInfo } from '../../server/types.ts';
 import { t } from '../i18n/index.ts';
-import { collapsedCommands, pinnedCommands } from '../preferences.ts';
+import { collapsedCommands } from '../preferences.ts';
 import UiIcon from './UiIcon.vue';
 
 const props = defineProps<{
   scripts: ScriptInfo[];
+  /** Favorite script names. */
+  pinned: string[];
 }>();
 
 const emit = defineEmits<{
   run: [scriptName: string, args: string];
   stop: [scriptName: string];
-  logs: [logKey: string, title: string];
+  logs: [logKey: string];
+  pin: [scriptName: string, pinned: boolean];
 }>();
 
 const search = ref('');
@@ -51,10 +54,18 @@ const filtered = computed(() => {
   });
 });
 
-/** Pinned commands first; otherwise the order of package.json. */
-const shown = computed(() =>
-  [...filtered.value].sort((a, b) => Number(pinnedCommands.has(b.name)) - Number(pinnedCommands.has(a.name))),
-);
+const isPinned = (name: string) => props.pinned.includes(name);
+/** Favorites first, then the rest, each in the order of package.json. Titled only when there are favorites. */
+const sections = computed(() => {
+  const favorites = filtered.value.filter((s) => isPinned(s.name));
+  const others = filtered.value.filter((s) => !isPinned(s.name));
+  const titled = props.scripts.some((s) => isPinned(s.name));
+  return [
+    { id: 'favorites', title: t.commands.favorites, scripts: favorites },
+    { id: 'others', title: titled ? t.commands.others : '', scripts: others },
+  ].filter((section) => section.scripts.length);
+});
+const shown = computed(() => sections.value.flatMap((section) => section.scripts));
 const allCollapsed = computed(() => shown.value.every((s) => collapsedCommands.has(s.name)));
 
 function toggleAll() {
@@ -117,9 +128,11 @@ function applyExample(scriptName: string, example: string) {
       <p class="muted">{{ t.commands.empty }}</p>
     </div>
 
-    <div v-else class="cmd-list">
+    <section v-for="section in sections" v-else :key="section.id" class="section-block">
+      <h4 v-if="section.title" class="section-title">{{ section.title }}</h4>
+      <div class="cmd-list">
       <div
-        v-for="script in shown"
+        v-for="script in section.scripts"
         :key="script.name"
         class="cmd-row"
         :class="{ 'disabled-row': !script.runnable }"
@@ -140,13 +153,13 @@ function applyExample(scriptName: string, example: string) {
             <button
               type="button"
               class="ghost icon-btn pin"
-              :class="{ on: pinnedCommands.has(script.name) }"
-              :aria-pressed="pinnedCommands.has(script.name)"
+              :class="{ on: isPinned(script.name) }"
+              :aria-pressed="isPinned(script.name)"
               :aria-label="t.commands.pin(script.name)"
               :title="t.commands.pin(script.name)"
-              @click="pinnedCommands.toggle(script.name)"
+              @click="emit('pin', script.name, !isPinned(script.name))"
             >
-              <UiIcon name="star" :filled="pinnedCommands.has(script.name)" />
+              <UiIcon name="star" :filled="isPinned(script.name)" />
             </button>
             <span class="pill" :title="t.tips.cmdCategory">
               {{ t.commands.categories[script.category] }}
@@ -237,7 +250,7 @@ function applyExample(scriptName: string, example: string) {
             class="ghost sm"
             type="button"
             :title="t.tips.cmdOutput"
-            @click="emit('logs', script.runState.logKey, script.name)"
+            @click="emit('logs', script.runState.logKey)"
           >
             {{ t.commands.output }}
           </button>
@@ -282,6 +295,7 @@ function applyExample(scriptName: string, example: string) {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </section>
   </section>
 </template>

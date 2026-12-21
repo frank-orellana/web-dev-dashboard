@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Favorite commands are shared by every device and listed in their own section.
+- The address follows the tab, environment and open log, so refresh and Back work.
 - Servers and commands started from the dashboard keep running when it restarts or stops, and it takes them
   back afterwards. `DASHBOARD_STOP_ON_EXIT=1` restores the old behaviour.
 - Paired devices now stay trusted for 30 days by default instead of 7. A default already saved is kept.

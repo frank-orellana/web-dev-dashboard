@@ -35,6 +35,29 @@ export class EnvironmentStore {
     this.configPath = configPath;
   }
 
+  /** Favorite commands, by script name, so a favorite holds in every checkout. Every device sees the same ones. */
+  pinnedScripts(): string[] {
+    try {
+      const saved: unknown = JSON.parse(readFileSync(this.pinsPath(), 'utf8'));
+      return Array.isArray(saved) ? saved.filter((n): n is string => typeof n === 'string') : [];
+    } catch {
+      return []; // none saved yet, or unreadable
+    }
+  }
+
+  setPinned(name: string, pinned: boolean): void {
+    const names = new Set(this.pinnedScripts());
+    if (pinned) names.add(name);
+    else names.delete(name);
+    if (names.size > 500) throw new Error('Too many favorite commands');
+    mkdirSync(dirname(this.configPath), { recursive: true });
+    writeFileSync(this.pinsPath(), `${JSON.stringify([...names])}\n`, 'utf8');
+  }
+
+  private pinsPath(): string {
+    return join(dirname(this.configPath), 'pins.json');
+  }
+
   primaryRecord(): EnvironmentRecord {
     return {
       id: 'primary',

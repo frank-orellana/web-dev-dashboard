@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNameSet } from '../src/preferences.ts';
+import { createNameSet, moveLocalPins } from '../src/preferences.ts';
 
-test('pinned and collapsed names are saved, reread, and survive unusable storage', () => {
+test('pinned and collapsed names are saved, reread, and survive unusable storage', async () => {
   const store = new Map<string, string>();
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const use = (value: unknown) => Object.defineProperty(globalThis, 'localStorage', { configurable: true, value });
@@ -16,6 +16,12 @@ test('pinned and collapsed names are saved, reread, and survive unusable storage
     assert.equal(createNameSet('pins').has('test'), true);
     pins.toggle('dev');
     assert.equal(createNameSet('pins').has('dev'), false);
+
+    store.set('web-dev-dashboard-pinned-commands', '["dev","test"]');
+    const moved: string[] = [];
+    await moveLocalPins(async (name) => void moved.push(name));
+    await moveLocalPins(async (name) => void moved.push(name));
+    assert.deepEqual(moved, ['dev', 'test'], 'handed over once');
 
     store.set('bad', '{not json');
     assert.equal(createNameSet('bad').has('dev'), false);

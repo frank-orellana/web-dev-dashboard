@@ -264,6 +264,8 @@ export interface AccessView {
 }
 
 export interface DashboardStateSnapshot {
+  /** Favorite commands, by script name. */
+  pinnedScripts: string[];
   updatedAt: number;
   /** The browser tab title for this dashboard (see dashboardTitle in discovery.ts). */
   title: string;

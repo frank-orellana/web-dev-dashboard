@@ -814,7 +814,13 @@ export class DashboardManager {
       title: dashboardTitle(this.store.primaryRoot, this.self),
       primaryEnvId: 'primary',
       environments,
+      pinnedScripts: this.store.pinnedScripts(),
     };
+  }
+
+  setPinned(name: string, pinned: boolean): void {
+    this.store.setPinned(name, pinned);
+    this.emitState();
   }
 
   async dispose(): Promise<void> {

@@ -115,6 +115,8 @@ export const en = {
       `Running from another environment (${target}). Restarting will replace it with this folder's copy.`,
   },
   commands: {
+    favorites: 'Favorites',
+    others: 'Other commands',
     expandAll: 'Expand all',
     collapseAll: 'Collapse all',
     toggleDetails: (name: string) => `Show or hide the description of ${name}`,

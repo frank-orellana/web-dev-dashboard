@@ -163,6 +163,32 @@ test('pins a command to the top and collapses descriptions, and both are remembe
   await expect(page.locator('.cmd-row .cmd-code')).toHaveCount(1);
 });
 
+test('favorites are shared with another browser, and addresses follow the page', async ({ page, browser }) => {
+  await tab(page, /^Commands/).click();
+  await expect(page).toHaveURL(/\/commands$/);
+  await page.getByRole('button', { name: 'Keep hello at the top' }).click();
+  await expect(page.getByRole('heading', { name: 'Favorites' })).toBeVisible();
+
+  // A second browser, with nothing stored of its own.
+  const other = await browser.newContext();
+  const second = await other.newPage();
+  await second.goto(page.url());
+  await expect(second.getByRole('heading', { name: 'Favorites' })).toBeVisible();
+  await expect(second.getByRole('button', { name: 'Keep hello at the top' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Keep hello at the top' }).click();
+  await expect(second.getByRole('button', { name: 'Keep hello at the top' })).toHaveAttribute('aria-pressed', 'false');
+  await other.close();
+
+  await tab(page, /^Devices/).click();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Trusted Devices & LAN Access' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/commands$/);
+  await expect(page.locator('.cmd-row').first()).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Trusted Devices & LAN Access' })).toBeVisible();
+});
+
 test('on a phone the command text keeps the width of the card and nothing scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await tab(page, /^Commands/).click();

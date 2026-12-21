@@ -46,6 +46,7 @@ Trusted devices are stored in `DASHBOARD_DEVICES` (default `~/.web-dev-dashboard
 | `POST /dashboard-api/devices/challenge` | `{ "label": "Phone" }` (optional) | **Host only.** Creates a one-time pairing code (5 minutes) and returns `{ challenge: { code, token, label, expiresAt }, network }`. |
 | `POST /dashboard-api/devices/pair` | `{ "code": "123456" }` or `{ "token": "<raw-token>" }`, plus optional `name` | Pairs the calling device. See Authentication. |
 | `PATCH /dashboard-api/devices/:id` | `{ "name": "Lando's phone" }` and/or `{ "lifetimeDays": 30 }` or `{ "lifetimeDays": null }` | **Host only.** Renames the device and/or sets its lifetime from now. `lifetimeDays` is a whole number from 1 to 3650, or `null` for never. Returns `{ device, devices }`. Both fields are checked before anything is written, so an invalid `lifetimeDays` leaves the name unchanged. An empty body returns `400`. |
+| `PUT /dashboard-api/pins` | `{ "name": "test", "pinned": true }` | Adds or removes a favorite command, shared by every device. Returns `{ state }`; the state lists favorites in `pinnedScripts`. |
 | `PATCH /dashboard-api/devices/settings` | `{ "defaultLifetimeDays": 30 }` or `{ "defaultLifetimeDays": null }` | **Host only.** Sets the lifetime given to devices paired from now on. Existing devices keep their own expiry. Returns `{ settings }`. A missing key or an out-of-range value returns `400`. |
 | `DELETE /dashboard-api/devices/:id` | — | **Host only.** Revokes the device immediately and closes its event streams. Returns `{ devices }`. |
 

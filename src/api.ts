@@ -211,6 +211,10 @@ export const dashboardApi = {
     return request<DashboardStateSnapshot>('/state');
   },
 
+  setPinned(name: string, pinned: boolean): Promise<{ state: DashboardStateSnapshot }> {
+    return request('/pins', { method: 'PUT', body: JSON.stringify({ name, pinned }) });
+  },
+
   refreshHealth(): Promise<DashboardStateSnapshot> {
     return request<DashboardStateSnapshot>('/health/refresh', { method: 'POST' });
   },

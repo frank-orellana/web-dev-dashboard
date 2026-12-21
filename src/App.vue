@@ -10,6 +10,8 @@ import type {
 } from '../server/types.ts';
 import { dashboardApi, onAccessLost } from './api.ts';
 import { waitForRestart } from './restart.ts';
+import { moveLocalPins } from './preferences.ts';
+import { formatRoute, parseRoute, type Route, type Tab } from './route.ts';
 import CommandsView from './components/CommandsView.vue';
 import UiIcon from './components/UiIcon.vue';
 import DevicesView from './components/DevicesView.vue';
@@ -18,8 +20,6 @@ import LogDrawer from './components/LogDrawer.vue';
 import PairingGate from './components/PairingGate.vue';
 import ServiceCard from './components/ServiceCard.vue';
 import { i18n, t } from './i18n/index.ts';
-
-type Tab = 'apps' | 'commands' | 'environments' | 'devices';
 
 const state = ref<DashboardStateSnapshot | null>(null);
 /** The browser tab: the title the server computed for the primary workspace (see dashboardTitle). */
@@ -32,8 +32,9 @@ watch(
 );
 /** Only the computer that runs the dashboard may restart or stop it, or change folders. */
 const isHost = computed(() => state.value?.network?.isLocalClient ?? false);
-const activeEnvId = ref('primary');
-const tab = ref<Tab>('apps');
+const initialRoute = parseRoute(window.location);
+const activeEnvId = ref(initialRoute.env);
+const tab = ref<Tab>(initialRoute.tab);
 const connected = ref(false);
 const authChecked = ref(false);
 const authenticated = ref(true);
@@ -45,8 +46,17 @@ const okBanner = ref('');
 const busyKeys = ref(new Set<string>());
 const openingKeys = ref(new Set<string>());
 
-const openLogKey = ref<string | null>(null);
-const openLogTitle = ref('');
+const openLogKey = ref<string | null>(initialRoute.log);
+/** The service or command the open log belongs to. */
+const openLogTitle = computed(() => {
+  for (const env of state.value?.environments ?? []) {
+    const service = env.services.find((s) => s.status.logKey === openLogKey.value);
+    if (service) return service.name;
+    const script = env.scripts.find((s) => s.runState?.logKey === openLogKey.value);
+    if (script) return script.name;
+  }
+  return openLogKey.value ?? '';
+});
 const logEntries = ref<LogEntry[]>([]);
 
 let unsubscribe: (() => void) | undefined;
@@ -132,9 +142,8 @@ function setNotice(kind: 'ok' | 'bad', msg: string) {
   }
 }
 
-async function openLogs(logKey: string, title: string) {
+async function openLogs(logKey: string) {
   openLogKey.value = logKey;
-  openLogTitle.value = title;
   logEntries.value = [];
   // The stream carries only the open log, so it is reopened for this one.
   startStream();
@@ -164,7 +173,7 @@ async function runServiceAction(
     const res = await dashboardApi.serviceAction(env.id, service.id, action);
     state.value = res.state;
     if (action === 'start' || action === 'restart') {
-      void openLogs(k, service.name);
+      void openLogs(k);
     }
   } catch (err) {
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
@@ -236,7 +245,7 @@ async function handleRunScript(scriptName: string, args: string) {
   try {
     const res = await dashboardApi.runScript(env.id, scriptName, args);
     state.value = res.state;
-    await openLogs(res.runState.logKey, scriptName);
+    await openLogs(res.runState.logKey);
   } catch (err) {
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
   }
@@ -252,6 +261,39 @@ async function handleStopScript(scriptName: string) {
     setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
   }
 }
+
+async function handlePin(scriptName: string, pinned: boolean) {
+  try {
+    state.value = (await dashboardApi.setPinned(scriptName, pinned)).state;
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
+const currentRoute = (): Route => ({ tab: tab.value, env: activeEnvId.value, log: openLogKey.value });
+const currentAddress = () => `${window.location.pathname}${window.location.search}`;
+
+// A change on the page adds a history entry. Back and Forward apply the entry, which then matches already.
+watch([tab, activeEnvId, openLogKey], () => {
+  const address = formatRoute(currentRoute());
+  if (address !== formatRoute(parseRoute(window.location))) window.history.pushState({}, '', address);
+});
+
+function applyAddress() {
+  const route = parseRoute(window.location);
+  tab.value = route.tab;
+  activeEnvId.value = route.env;
+  if (route.log === openLogKey.value) return;
+  if (route.log) void openLogs(route.log);
+  else closeLogs();
+}
+
+// An address may name an environment that has since been removed.
+watch(state, (next) => {
+  if (!next || next.environments.some((e) => e.id === activeEnvId.value)) return;
+  activeEnvId.value = 'primary';
+  window.history.replaceState({}, '', formatRoute(currentRoute()));
+});
 
 async function handleAddEnv(payload: {
   name?: string;
@@ -375,8 +417,10 @@ async function initAuthenticatedSession() {
     window.history.replaceState({}, '', cleanUrl.toString());
     pairTokenFromUrl.value = undefined;
   }
+  if (currentAddress() !== formatRoute(currentRoute())) window.history.replaceState({}, '', formatRoute(currentRoute()));
   try {
     state.value = await dashboardApi.getState();
+    await moveLocalPins((name) => dashboardApi.setPinned(name, true));
   } catch {
     setNotice('bad', t.errors.loadFailed);
   }
@@ -384,6 +428,7 @@ async function initAuthenticatedSession() {
 }
 
 onMounted(async () => {
+  window.addEventListener('popstate', applyAddress);
   const params = new URLSearchParams(window.location.search);
   const token = params.get('pair');
   if (token) pairTokenFromUrl.value = token;
@@ -402,6 +447,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('popstate', applyAddress);
   unsubscribe?.();
 });
 </script>
@@ -596,7 +642,7 @@ onUnmounted(() => {
                 @restart="runServiceAction(svc, 'restart')"
                 @open="openUrl"
                 @start-and-open="startAndOpen(svc)"
-                @logs="openLogs(svc.status.logKey, svc.name)"
+                @logs="openLogs(svc.status.logKey)"
               />
             </div>
           </section>
@@ -615,7 +661,7 @@ onUnmounted(() => {
                 @restart="runServiceAction(svc, 'restart')"
                 @open="openUrl"
                 @start-and-open="startAndOpen(svc)"
-                @logs="openLogs(svc.status.logKey, svc.name)"
+                @logs="openLogs(svc.status.logKey)"
               />
             </div>
           </section>
@@ -634,7 +680,7 @@ onUnmounted(() => {
                 @restart="runServiceAction(svc, 'restart')"
                 @open="openUrl"
                 @start-and-open="startAndOpen(svc)"
-                @logs="openLogs(svc.status.logKey, svc.name)"
+                @logs="openLogs(svc.status.logKey)"
               />
             </div>
           </section>
@@ -644,6 +690,8 @@ onUnmounted(() => {
       <CommandsView
         v-else-if="tab === 'commands' && activeEnv"
         :scripts="activeEnv.scripts"
+        :pinned="state?.pinnedScripts ?? []"
+        @pin="handlePin"
         @run="handleRunScript"
         @stop="handleStopScript"
         @logs="openLogs"

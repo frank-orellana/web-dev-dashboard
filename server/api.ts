@@ -279,6 +279,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
             'POST /dashboard-api/services/:envId/:serviceId/stop',
             'POST /dashboard-api/services/:envId/:serviceId/restart?wait=true',
             'GET /dashboard-api/state',
+            'PUT /dashboard-api/pins',
             'GET /dashboard-api/logs/:key?tail=50',
             'POST /dashboard-api/scripts/:envId/:scriptName/run',
             'POST /dashboard-api/scripts/:envId/:scriptName/stop',
@@ -370,6 +371,18 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
       // GET /dashboard-api/state
       if (method === 'GET' && path === '/state') {
         sendJson(res, 200, snapshotWithNet());
+        return true;
+      }
+
+      // PUT /dashboard-api/pins  { "name": "test", "pinned": true }: favorite commands, shared by every device
+      if (method === 'PUT' && path === '/pins') {
+        const body = await readBody(req);
+        if (typeof body.name !== 'string' || !body.name || body.name.length > 200 || typeof body.pinned !== 'boolean') {
+          sendJson(res, 400, { error: 'name (a script name) and pinned (true or false) are required' });
+          return true;
+        }
+        manager.setPinned(body.name, body.pinned);
+        sendJson(res, 200, { state: snapshotWithNet() });
         return true;
       }
 

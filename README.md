@@ -13,7 +13,8 @@ can open it only once you do and they are paired.
   respond, and it notices servers you started yourself in another terminal.
 - **Commands:** the package.json scripts, each with a description taken from the command it runs
   (see [Commands](#commands)). Scripts that finish run here with live output. Servers and scripts
-  that publish or ask questions are left to Apps & Health or your terminal.
+  that publish or ask questions are left to Apps & Health or your terminal. Star a command to list it under
+  **Favorites** on every device.
 - **Environments:** the project folder plus any other checkout or worktree you register, so you can
   see which copy is running.
 - **Devices:** turn on network access (optionally HTTPS), pair another computer, phone or tablet with a

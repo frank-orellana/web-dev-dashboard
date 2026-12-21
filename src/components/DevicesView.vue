@@ -313,7 +313,7 @@ async function restartNow() {
   try {
     const before = await dashboardApi.getAccess();
     const protocol = before.pending.protocol;
-    const address = `${protocol}://${window.location.hostname}:${network.value?.port}/`;
+    const address = `${protocol}://${window.location.hostname}:${network.value?.port}${window.location.pathname}`;
     await dashboardApi.restartDashboard();
     const outcome = await waitForRestart({
       before: before.instance,

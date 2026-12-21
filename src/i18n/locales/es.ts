@@ -117,6 +117,8 @@ export const es: DashboardMessages = {
       `Ejecutándose desde otro entorno (${target}). Reiniciar lo reemplazará por la copia de esta carpeta.`,
   },
   commands: {
+    favorites: 'Favoritos',
+    others: 'Otros comandos',
     expandAll: 'Expandir todo',
     collapseAll: 'Contraer todo',
     toggleDetails: (name: string) => `Mostrar u ocultar la descripción de ${name}`,

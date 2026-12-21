@@ -1,5 +1,5 @@
-// What this browser remembers about the commands list: pinned commands and collapsed descriptions. Kept by
-// script name, so a pin holds in every checkout of a project.
+// What this browser remembers about the commands list: collapsed descriptions, by script name. Favorite commands
+// are kept by the dashboard, so every device sees the same ones.
 import { reactive } from 'vue';
 
 export function createNameSet(key: string) {
@@ -21,6 +21,7 @@ export function createNameSet(key: string) {
   };
   return {
     has: (name: string) => names.has(name),
+    list: () => [...names],
     toggle(name: string) {
       if (!names.delete(name)) names.add(name);
       save();
@@ -36,5 +37,15 @@ export function createNameSet(key: string) {
   };
 }
 
-export const pinnedCommands = createNameSet('web-dev-dashboard-pinned-commands');
+const LOCAL_PINS_KEY = 'web-dev-dashboard-pinned-commands';
+
+/** Favorites this browser saved before the dashboard kept them. Each is handed over once. */
+export async function moveLocalPins(save: (name: string) => Promise<unknown>): Promise<void> {
+  const local = createNameSet(LOCAL_PINS_KEY);
+  for (const name of local.list()) {
+    await save(name);
+    local.toggle(name);
+  }
+}
+
 export const collapsedCommands = createNameSet('web-dev-dashboard-collapsed-commands');
