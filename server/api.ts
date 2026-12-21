@@ -144,7 +144,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
     device?: TrustedDeviceInfo;
   } {
     const remoteAddr = remoteAddressOf(req);
-    if (isLocalRequest(remoteAddr, req.headers.host)) {
+    if (isLocalRequest(remoteAddr, req.headers.host, req.socket.localAddress)) {
       return { ok: true, isLocal: true };
     }
     // Only the Authorization header: a cookie would reach every server on this address, and so would a token in it.

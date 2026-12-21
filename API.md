@@ -13,7 +13,7 @@ Before starting a dev server, preview server, local API, or tool app yourself:
 
 ## Authentication
 
-- **Localhost (`127.0.0.1`, `::1`):** always authorized without a token, when the request also names a local host (`localhost`, `127.0.0.1` or `[::1]`) in its `Host` header.
+- **This PC:** always authorized without a token. That is a connection from loopback (`127.0.0.1`, `::1`) whose `Host` header is `localhost`, `127.0.0.1` or `[::1]`, or a connection this PC makes to one of its own network addresses whose `Host` header is that address (such as `http://192.168.1.5:5190` opened on this PC). The PC's host name does not count.
 - **The dashboard listens on `127.0.0.1` by default.** Other devices can reach it only after network access is turned on in the `Devices` tab (or `DASHBOARD_HOST` is set) and the dashboard restarts. HTTPS is optional; see [Network access](#network-access).
 - **Remote / LAN devices:** must pair once using a 6-digit code generated on the host (`Devices` tab or `POST /dashboard-api/devices/challenge`). The `Devices` tab also shows the same pairing link as a QR code (`http://<lan-address>:<port>/?pair=<token>`, or `https://` when HTTPS is on), which pairs a phone when scanned:
   - `POST /dashboard-api/devices/pair` with `{ "code": "123456", "name": "My Agent" }` returns `{ "ok": true, "device": {...}, "token": "<dashboard-token>", "toolToken": "<tool-token>" }` once, and sets the tool token as an `HttpOnly` cookie (`web_dev_dashboard_tool`).
@@ -31,7 +31,7 @@ Before starting a dev server, preview server, local API, or tool app yourself:
 These apply to every request, from this PC or any other device:
 
 - **Other websites are refused.** A request with an `Origin` header whose host differs from the dashboard's `Host`, or with `Sec-Fetch-Site: cross-site`, gets `403 { "error": "cross_site_request" }`.
-- **Local requests must use a local name.** A request from this PC whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` gets `403 { "error": "foreign_host" }`.
+- **Local requests must use a local name.** A request over loopback whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` gets `403 { "error": "foreign_host" }`.
 - **Bodies must be JSON.** A `POST`, `PUT`, `PATCH` or `DELETE` with a body and any `Content-Type` other than `application/json` gets `415 { "error": "unsupported_media_type" }`. Send `Content-Type: application/json` with every JSON body, including from scripts.
 - **Host-only routes.** These routes return `403 { "error": "host_only" }` to any device other than this PC: `POST /devices/challenge`, `PATCH /devices/settings`, `PATCH` and `DELETE /devices/:id`, `GET` and `PATCH /access`, `POST /access/certificate`, `POST /environments`, `PATCH` and `DELETE /environments/:id`, `POST /dashboard/restart`, and `POST /dashboard/stop`.
 - **Responses** include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin`. The UI pages also send a Content Security Policy.

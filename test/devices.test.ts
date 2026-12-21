@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -6,13 +7,42 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createDashboardApiHandler } from '../server/api.ts';
-import { TOOL_COOKIE_NAME, DeviceStore, describeUserAgent, isLocalAddress, MAX_DEVICE_NAME_LENGTH, parseCookie } from '../server/devices.ts';
+import { TOOL_COOKIE_NAME, DeviceStore, describeUserAgent, isLocalAddress, isLocalRequest, lanAddresses, MAX_DEVICE_NAME_LENGTH, parseCookie } from '../server/devices.ts';
 import { allowDevice } from '../server/guard.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
 // The guard reads the saved access settings: never the real ones in ~/.web-dev-dashboard.
 process.env.DASHBOARD_ACCESS = join(tmpdir(), `no-access-${process.pid}.json`);
+
+test('isLocalRequest accepts this PC at its own network address, and nothing else', () => {
+  const own = '192.0.2.10';
+  assert.equal(isLocalRequest(own, '192.0.2.10:5190', own), true);
+  assert.equal(isLocalRequest(`::ffff:${own}`, '192.0.2.10:5190', `::ffff:${own}`), true);
+  assert.equal(isLocalRequest('2001:db8::1', '[2001:db8::1]:5190', '2001:db8::1'), true);
+  // another device
+  assert.equal(isLocalRequest('192.0.2.42', '192.0.2.10:5190', own), false);
+  // a name, which DNS rebinding could point here
+  assert.equal(isLocalRequest(own, 'evil.example:5190', own), false);
+  assert.equal(isLocalRequest(own, 'localhost:5190', own), false);
+  assert.equal(isLocalRequest(own, '192.0.2.10:5190', undefined), false);
+});
+
+test('a real connection from this PC to its network address counts as local', async (t) => {
+  const [address] = lanAddresses();
+  if (!address) return t.skip('this machine has no network address');
+  const server = createServer((req, res) => {
+    res.end(String(isLocalRequest(req.socket.remoteAddress, req.headers.host, req.socket.localAddress)));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const response = await fetch(`http://${address}:${port}/`, { headers: { connection: 'close' } });
+    assert.equal(await response.text(), 'true');
+  } finally {
+    server.close();
+  }
+});
 
 test('isLocalAddress distinguishes loopback from LAN addresses', () => {
   assert.equal(isLocalAddress('127.0.0.1'), true);

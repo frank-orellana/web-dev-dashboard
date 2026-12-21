@@ -258,8 +258,9 @@ trust.
 folder's own fsmonitor, hooks and filters turned off. Edits inside submodules are not shown.
 
 **Proxies and tunnels.** The dashboard treats a request as coming from this PC when the connection comes
-from this PC and the request names a local host. A proxy or tunnel on this PC that forwards outside
-requests would therefore look local to the dashboard. Do not put one in front of the dashboard; use the
+from this PC and the request is addressed to it: `localhost`, `127.0.0.1`, `[::1]`, or one of its own
+network addresses. A proxy or tunnel on this PC that forwards outside requests would therefore look local
+to the dashboard. Do not put one in front of the dashboard; use the
 network access and HTTPS settings instead.
 
 ## Protect your own tools with the pairing

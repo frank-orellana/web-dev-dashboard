@@ -51,7 +51,7 @@ export function allowDevice(req: IncomingMessage, res: ServerResponse, store: De
     res.end(JSON.stringify({ error: 'cross_site_request' }));
     return false;
   }
-  if (isLocalRequest(req.socket.remoteAddress, req.headers.host)) return true;
+  if (isLocalRequest(req.socket.remoteAddress, req.headers.host, req.socket.localAddress)) return true;
   const token = parseCookie(req.headers.cookie, TOOL_COOKIE_NAME) || extractBearerToken(req.headers.authorization);
   if (token && store.verifyToolToken(token)) return true;
   if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {

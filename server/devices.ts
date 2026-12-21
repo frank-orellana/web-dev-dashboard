@@ -68,9 +68,37 @@ export function isLocalHostHeader(host: string | undefined): boolean {
   return LOCAL_HOST_NAMES.has(host.replace(/:\d+$/, '').toLowerCase());
 }
 
-/** A request is local only when it comes from this machine and is addressed to it by name. */
-export function isLocalRequest(remoteAddress: string | undefined, host: string | undefined): boolean {
-  return isLocalAddress(remoteAddress) && isLocalHostHeader(host);
+/** A socket or Host address as a bare lower-case IP: no brackets, and IPv4 not written as IPv6. */
+function bareAddress(address: string): string {
+  return address.replace(/^\[|\]$/g, '').replace(/^::ffff:/i, '').toLowerCase();
+}
+
+/**
+ * True when this PC opened the connection to one of its own network addresses, and the Host header is that
+ * address. Only then are the two ends of the connection the same. A name is not accepted in the header, since
+ * another site can make its name resolve here (DNS rebinding).
+ */
+function isOwnAddressRequest(
+  remoteAddress: string | undefined,
+  host: string | undefined,
+  localAddress: string | undefined,
+): boolean {
+  if (!remoteAddress || !localAddress || !host) return false;
+  const own = bareAddress(localAddress);
+  return bareAddress(remoteAddress) === own && bareAddress(host.replace(/:\d+$/, '')) === own;
+}
+
+/**
+ * A request is local only when it comes from this machine and is addressed to it: through loopback by a local
+ * name, or through a network address of this machine by that address.
+ */
+export function isLocalRequest(
+  remoteAddress: string | undefined,
+  host: string | undefined,
+  localAddress: string | undefined,
+): boolean {
+  return (isLocalAddress(remoteAddress) && isLocalHostHeader(host))
+    || isOwnAddressRequest(remoteAddress, host, localAddress);
 }
 
 /** The IPv4 addresses of this PC that other devices on the network can reach. */
