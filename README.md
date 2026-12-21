@@ -5,6 +5,8 @@ dev and preview servers, its package.json scripts, and the other copies of the p
 It listens on this PC only until you turn on network access, so phones and tablets on the same Wi-Fi
 can open it only once you do and they are paired.
 
+<img width="1923" height="1194" alt="image" src="https://github.com/user-attachments/assets/210f6086-0755-4edc-92c8-fbf43adca701" />
+
 ## What you get
 
 - **Apps & Health:** start, stop, restart and open the project's servers. It checks that they
