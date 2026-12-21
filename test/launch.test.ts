@@ -159,8 +159,12 @@ test('joinDashboard reports a folder the dashboard refuses', async () => {
 });
 
 test('findFreePort skips a port held on loopback and a port held on all interfaces', async () => {
-  const base = await freePortNumber();
-  assert.equal(await findFreePort(base), base);
+  // Tests run in parallel, so the number just picked can be taken before it is checked: pick again then.
+  let base = await freePortNumber();
+  for (let tries = 1; (await findFreePort(base)) !== base; tries++) {
+    assert.ok(tries < 5, 'a free port should be reported as itself');
+    base = await freePortNumber();
+  }
 
   const onLoopback = net.createServer();
   await listenOn(onLoopback, base, '127.0.0.1');
