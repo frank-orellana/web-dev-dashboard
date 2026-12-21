@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { AccessController, resolveAccess, savedProtocol, validateTls } from '../server/access.ts';
 import { createDashboardApiHandler } from '../server/api.ts';
-import { DEVICE_COOKIE_NAME, DeviceStore } from '../server/devices.ts';
+import { TOOL_COOKIE_NAME, DeviceStore } from '../server/devices.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
@@ -187,12 +187,11 @@ test('over HTTPS the dashboard serves its API, sets Secure on the device cookie,
     });
     assert.equal(paired.status, 200);
     const setCookie = String(paired.headers['set-cookie'] ?? '');
-    assert.match(setCookie, new RegExp(`${DEVICE_COOKIE_NAME}=`));
+    assert.match(setCookie, new RegExp(`${TOOL_COOKIE_NAME}=`));
     assert.match(setCookie, /; Secure/);
 
     // The phone cannot read or change the access settings.
-    const phoneCookie = setCookie.split(';')[0];
-    const phoneView = await request({ path: '/access', headers: { 'x-test-remote': '192.168.1.60', cookie: phoneCookie } });
+    const phoneView = await request({ path: '/access', headers: { 'x-test-remote': '192.168.1.60', authorization: `Bearer ${String(paired.json.token)}` } });
     assert.equal(phoneView.status, 403);
   } finally {
     await manager.dispose();

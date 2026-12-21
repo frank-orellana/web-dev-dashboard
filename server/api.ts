@@ -6,12 +6,11 @@ import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
 import { setBaseHeaders } from './security.ts';
 import {
   cookieMaxAgeSeconds,
-  DEVICE_COOKIE_NAME,
+  TOOL_COOKIE_NAME,
   DeviceStore,
   extractBearerToken,
   getLanUrls,
   isLocalRequest,
-  parseCookie,
   validateLifetimeDays,
 } from './devices.ts';
 import type { DashboardManager } from './processManager.ts';
@@ -137,9 +136,8 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
     if (isLocalRequest(remoteAddr, req.headers.host)) {
       return { ok: true, isLocal: true };
     }
-    const token =
-      parseCookie(req.headers.cookie, DEVICE_COOKIE_NAME) ||
-      extractBearerToken(req.headers.authorization);
+    // Only the Authorization header: a cookie would reach every server on this address, and so would a token in it.
+    const token = extractBearerToken(req.headers.authorization);
     if (!token) return { ok: false, isLocal: false };
     const device = devices.verifyToken(token);
     if (!device) return { ok: false, isLocal: false };
@@ -221,17 +219,19 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
           throw err;
         }
         pairingLimit.recordSuccess(source);
-        const { device, rawToken } = redeemed;
-        // The cookie lasts as long as the device is trusted; the server checks expiry on every request too.
+        const { device, rawToken, toolToken } = redeemed;
+        // The cookie holds the tool token, not the dashboard token. It lasts as long as the device is trusted; the
+        // server checks expiry on every request too.
         const maxAge = cookieMaxAgeSeconds(device.expiresAt);
         // Over HTTPS the cookie is sent only on HTTPS requests. Over plain HTTP it cannot be marked Secure.
         const secure = (req.socket as TLSSocket).encrypted === true ? '; Secure' : '';
         res.setHeader(
           'Set-Cookie',
-          `${DEVICE_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`,
+          `${TOOL_COOKIE_NAME}=${encodeURIComponent(toolToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`,
         );
-        // Return token once at pairing time so non-browser apps/agents can use Authorization: Bearer <token>.
-        sendJson(res, 200, { ok: true, device, token: rawToken });
+        // Both secrets are returned once. The page keeps `token` and sends it as Authorization: Bearer <token>, as do
+        // scripts and agents. `toolToken` is for tools that use the guard, when the client is not a browser.
+        sendJson(res, 200, { ok: true, device, token: rawToken, toolToken });
         return true;
       }
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createDashboardApiHandler } from '../server/api.ts';
-import { DEVICE_COOKIE_NAME, DeviceStore, isLocalAddress, MAX_DEVICE_NAME_LENGTH, parseCookie } from '../server/devices.ts';
+import { TOOL_COOKIE_NAME, DeviceStore, isLocalAddress, MAX_DEVICE_NAME_LENGTH, parseCookie } from '../server/devices.ts';
 import { allowDevice } from '../server/guard.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
@@ -116,24 +116,29 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
     });
     assert.equal(pairRes.status, 200);
     const setCookie = pairRes.headers.get('set-cookie') ?? '';
-    assert.ok(setCookie.includes(`${DEVICE_COOKIE_NAME}=`));
+    assert.ok(setCookie.includes(`${TOOL_COOKIE_NAME}=`));
     assert.ok(setCookie.includes('HttpOnly'));
     const cookiePair = setCookie.split(';')[0];
-    const { device, token } = (await pairRes.json()) as {
+    const { device, token, toolToken } = (await pairRes.json()) as {
       device: { id: string; name: string };
       token: string;
+      toolToken: string;
     };
+    assert.ok(toolToken && toolToken !== token);
+    assert.equal(cookiePair, `${TOOL_COOKIE_NAME}=${toolToken}`, 'the cookie holds the tool token, never the dashboard token');
+    assert.ok(!setCookie.includes(token));
     assert.equal(device.name, 'Lando Phone');
     assert.ok(token && token.length > 20, 'pair response should return bearer token for CLI/agent clients');
 
-    // 4. Phone can now access /state with its cookie AND remote agent can use Authorization: Bearer
+    // 4. The dashboard API takes only the dashboard token. The tool cookie and tool token do not open it.
     const okRes = await fetch(`${base}/state`, {
-      headers: {
-        'x-test-remote': '192.168.1.50',
-        Cookie: cookiePair,
-      },
+      headers: { 'x-test-remote': '192.168.1.50', Authorization: `Bearer ${token}` },
     });
     assert.equal(okRes.status, 200);
+    const cookieOnly = await fetch(`${base}/state`, { headers: { 'x-test-remote': '192.168.1.50', Cookie: cookiePair } });
+    assert.equal(cookieOnly.status, 401);
+    const toolBearer = await fetch(`${base}/state`, { headers: { 'x-test-remote': '192.168.1.50', Authorization: `Bearer ${toolToken}` } });
+    assert.equal(toolBearer.status, 401);
 
     const bearerRes = await fetch(`${base}/health`, {
       headers: {
@@ -150,10 +155,7 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
     assert.equal(revRes.status, 200);
 
     const afterRevoke = await fetch(`${base}/state`, {
-      headers: {
-        'x-test-remote': '192.168.1.50',
-        Cookie: cookiePair,
-      },
+      headers: { 'x-test-remote': '192.168.1.50', Authorization: `Bearer ${token}` },
     });
     assert.equal(afterRevoke.status, 401);
 
@@ -173,7 +175,7 @@ test('LAN auth gate blocks untrusted phone, allows after pairing, revokes, and s
 });
 
 test('parseCookie and allowDevice handle malformed Cookie and Host headers without throwing', () => {
-  assert.equal(parseCookie(`${DEVICE_COOKIE_NAME}=%E0%A4%A`, DEVICE_COOKIE_NAME), undefined);
+  assert.equal(parseCookie(`${TOOL_COOKIE_NAME}=%E0%A4%A`, TOOL_COOKIE_NAME), undefined);
 
   const root = mkdtempSync(join(tmpdir(), 'dashboard-guard-'));
   try {
@@ -197,7 +199,7 @@ test('parseCookie and allowDevice handle malformed Cookie and Host headers witho
       {
         socket: { remoteAddress: '192.168.1.42' },
         method: 'GET',
-        headers: { cookie: `${DEVICE_COOKIE_NAME}=%E0%A4%A` },
+        headers: { cookie: `${TOOL_COOKIE_NAME}=%E0%A4%A` },
       } as unknown as http.IncomingMessage,
       res1 as unknown as http.ServerResponse,
       store,

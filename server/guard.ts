@@ -1,10 +1,11 @@
 // Who may use a local tool open to the LAN (a dev server or API that other devices reach): this PC,
-// or a device paired with the dev dashboard. Tools import it as `web-dev-dashboard/guard`. The dashboard's cookie is set for the host, not its port, so
-// the browser sends it to the other tools too; they check it against the same list of devices.
+// or a device paired with the dev dashboard. Tools import it as `web-dev-dashboard/guard`. The tool cookie is set
+// for the host, not its port, so the browser sends it to the tools too; they check it against the same list of
+// devices. It is a different secret from the one that controls the dashboard, which the browser never sends here.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { savedProtocol } from './access.ts';
 import {
-  DEVICE_COOKIE_NAME, DeviceStore, extractBearerToken, isLocalHostHeader, isLocalRequest, parseCookie,
+  TOOL_COOKIE_NAME, DeviceStore, extractBearerToken, isLocalHostHeader, isLocalRequest, parseCookie,
 } from './devices.ts';
 
 const DASHBOARD_PORT = Number(process.env.DASHBOARD_PORT) || 5190;
@@ -51,8 +52,8 @@ export function allowDevice(req: IncomingMessage, res: ServerResponse, store: De
     return false;
   }
   if (isLocalRequest(req.socket.remoteAddress, req.headers.host)) return true;
-  const token = parseCookie(req.headers.cookie, DEVICE_COOKIE_NAME) || extractBearerToken(req.headers.authorization);
-  if (token && store.verifyToken(token)) return true;
+  const token = parseCookie(req.headers.cookie, TOOL_COOKIE_NAME) || extractBearerToken(req.headers.authorization);
+  if (token && store.verifyToolToken(token)) return true;
   if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
     let host = 'localhost';
     try {

@@ -5,7 +5,15 @@ import { dirname, join, resolve } from 'node:path';
 import { writePrivateFile } from './security.ts';
 import type { DeviceSettings, PairingChallenge, TrustedDeviceInfo } from './types.ts';
 
-export const DEVICE_COOKIE_NAME = 'web_dev_dashboard_device';
+/**
+ * A paired device has two secrets, so that the one a browser sends by itself is worth little:
+ * - the dashboard token controls the dashboard (start servers, run scripts). The page keeps it in its own
+ *   storage and sends it as `Authorization: Bearer`, so no other server on this PC's address ever sees it;
+ * - the tool token, in this cookie, only lets the device through `allowDevice` in a tool. Cookies ignore ports,
+ *   so the browser sends it to every server on the address, and a server that logs it gains no control of the
+ *   dashboard.
+ */
+export const TOOL_COOKIE_NAME = 'web_dev_dashboard_tool';
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Lifetime given to new devices until the owner changes it. */
@@ -16,7 +24,10 @@ export const MAX_DEVICE_NAME_LENGTH = 60;
 const INDEFINITE_COOKIE_SECONDS = 365 * 24 * 60 * 60;
 
 interface StoredDevice extends Omit<TrustedDeviceInfo, 'expired'> {
+  /** Hash of the dashboard token. */
   tokenHash: string;
+  /** Hash of the tool token. A device without one cannot pass `allowDevice`. */
+  toolTokenHash?: string;
 }
 
 interface StoredDevicesFile {
@@ -193,7 +204,7 @@ export class DeviceStore {
   }
 
   private toInfo(stored: StoredDevice, now: number): TrustedDeviceInfo {
-    const { tokenHash: _h, ...pub } = stored;
+    const { tokenHash: _h, toolTokenHash: _t, ...pub } = stored;
     return { ...pub, expired: isExpired(pub.expiresAt, now) };
   }
 
@@ -261,12 +272,13 @@ export class DeviceStore {
 
   /**
    * Redeems a one-time pairing code or direct pairing token and registers a trusted device, which
-   * expires after the default lifetime. Returns the new device and the raw secret token (sent once).
+   * expires after the default lifetime. Returns the new device and its two raw secrets (sent once): the dashboard
+   * token (`rawToken`) and the tool token.
    */
   redeemPairing(
     input: { code?: string; token?: string; name?: string; userAgent?: string },
     now = Date.now(),
-  ): { device: TrustedDeviceInfo; rawToken: string } {
+  ): { device: TrustedDeviceInfo; rawToken: string; toolToken: string } {
     this.pruneChallenges(now);
 
     let matchedKey: string | undefined;
@@ -298,6 +310,7 @@ export class DeviceStore {
 
     const contents = this.readFile();
     const rawToken = randomBytes(32).toString('base64url');
+    const toolToken = randomBytes(32).toString('base64url');
     const stored: StoredDevice = {
       id: randomBytes(8).toString('hex'),
       // The name comes from the device being paired, so it gets the same limit as a rename.
@@ -307,22 +320,34 @@ export class DeviceStore {
       userAgent: input.userAgent?.slice(0, 160),
       expiresAt: expiryFor(contents.defaultLifetimeDays, now),
       tokenHash: hashToken(rawToken),
+      toolTokenHash: hashToken(toolToken),
     };
 
     contents.devices.push(stored);
     this.writeFile(contents);
 
-    return { device: this.toInfo(stored, now), rawToken };
+    return { device: this.toInfo(stored, now), rawToken, toolToken };
   }
 
-  /** The device that owns this token, if it is trusted now. Expired and revoked tokens are rejected. */
+  /** The device that owns this dashboard token, if it is trusted now. Expired and revoked tokens are rejected. */
   verifyToken(rawToken: string, now = Date.now()): TrustedDeviceInfo | undefined {
+    return this.verify(rawToken, 'tokenHash', now);
+  }
+
+  /** The device that owns this tool token, if it is trusted now. The dashboard token does not match here. */
+  verifyToolToken(rawToken: string, now = Date.now()): TrustedDeviceInfo | undefined {
+    return this.verify(rawToken, 'toolTokenHash', now);
+  }
+
+  private verify(rawToken: string, field: 'tokenHash' | 'toolTokenHash', now: number): TrustedDeviceInfo | undefined {
     if (!rawToken) return undefined;
     const candidateBuf = Buffer.from(hashToken(rawToken), 'hex');
     const contents = this.readFile();
 
     for (const dev of contents.devices) {
-      const storedBuf = Buffer.from(dev.tokenHash, 'hex');
+      const hash = dev[field];
+      if (!hash) continue;
+      const storedBuf = Buffer.from(hash, 'hex');
       if (storedBuf.length === candidateBuf.length && timingSafeEqual(storedBuf, candidateBuf)) {
         if (isExpired(dev.expiresAt, now)) return undefined;
         // Throttle disk writes for lastSeenAt to at most once per minute.

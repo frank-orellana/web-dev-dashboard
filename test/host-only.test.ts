@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createDashboardApiHandler } from '../server/api.ts';
-import { DEVICE_COOKIE_NAME, DeviceStore } from '../server/devices.ts';
+import { DeviceStore } from '../server/devices.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
 
@@ -36,7 +36,7 @@ test('paired devices use the dashboard but cannot change trust, folders or the d
 
   const { code } = devices.createPairingChallenge('Hall');
   const { rawToken } = devices.redeemPairing({ code, name: 'Phone' });
-  const phone = { 'x-test-remote': '192.168.1.60', cookie: `${DEVICE_COOKIE_NAME}=${rawToken}` };
+  const phone = { 'x-test-remote': '192.168.1.60', authorization: `Bearer ${rawToken}` };
   const json = { 'Content-Type': 'application/json' };
 
   try {
@@ -89,7 +89,7 @@ test('paired devices use the dashboard but cannot change trust, folders or the d
     assert.equal(typeof hostView.challenges[0].code, 'string');
     assert.equal(typeof hostView.challenges[0].token, 'string');
 
-    // Without a paired cookie, the phone is sent to pair.
+    // Without a paired token, the phone is sent to pair.
     assert.equal((await fetch(`${base}/state`, { headers: { 'x-test-remote': '192.168.1.60' } })).status, 401);
   } finally {
     await manager.dispose();
