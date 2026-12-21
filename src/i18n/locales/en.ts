@@ -115,6 +115,10 @@ export const en = {
       `Running from another environment (${target}). Restarting will replace it with this folder's copy.`,
   },
   commands: {
+    expandAll: 'Expand all',
+    collapseAll: 'Collapse all',
+    toggleDetails: (name: string) => `Show or hide the description of ${name}`,
+    pin: (name: string) => `Keep ${name} at the top`,
     title: 'package.json Commands',
     lede: 'Documented workspace scripts for the active environment. Safe one-shot tasks can be run directly with live output.',
     searchPlaceholder: 'Filter commands or descriptions…',

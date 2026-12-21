@@ -143,3 +143,31 @@ test('an untrusted request is refused by the API the page uses', async ({ reques
   });
   expect(refused.status()).toBe(403);
 });
+
+test('pins a command to the top and collapses descriptions, and both are remembered', async ({ page }) => {
+  await tab(page, /^Commands/).click();
+  const names = page.locator('.cmd-row .cmd-name');
+  const last = (await names.allInnerTexts()).at(-1) as string;
+  await page.getByRole('button', { name: `Keep ${last} at the top` }).click();
+  await expect(names.first()).toHaveText(last);
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(page.locator('.cmd-row .cmd-code')).toHaveCount(0);
+
+  await page.reload();
+  await tab(page, /^Commands/).click();
+  await expect(names.first()).toHaveText(last);
+  await expect(page.locator('.cmd-row .cmd-code')).toHaveCount(0);
+  await page.getByRole('button', { name: `Show or hide the description of ${last}` }).click();
+  await expect(page.locator('.cmd-row .cmd-code')).toHaveCount(1);
+});
+
+test('on a phone the command text keeps the width of the card and nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await tab(page, /^Commands/).click();
+  const row = page.locator('.cmd-row', { hasText: 'hello' }).first();
+  const rowBox = await row.boundingBox();
+  const textBox = await row.locator('.cmd-info').boundingBox();
+  expect(textBox?.width).toBeGreaterThan((rowBox?.width ?? 0) - 40);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  for (const name of [/^Apps & Health/, /^Devices/]) await expect(tab(page, name)).toBeInViewport({ ratio: 1 });
+});

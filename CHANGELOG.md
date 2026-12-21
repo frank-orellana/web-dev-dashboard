@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Commands can be pinned to the top and their descriptions collapsed; the browser remembers both.
+- The header has icon buttons beside the title and fits a phone screen.
+- Fixed: on a phone, a command with arguments squeezed its description into a narrow column.
+
 ## 0.1.0 - 2026-12-20
 
 First release.

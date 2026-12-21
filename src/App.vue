@@ -11,6 +11,7 @@ import type {
 import { dashboardApi, onAccessLost } from './api.ts';
 import { waitForRestart } from './restart.ts';
 import CommandsView from './components/CommandsView.vue';
+import UiIcon from './components/UiIcon.vue';
 import DevicesView from './components/DevicesView.vue';
 import EnvironmentsView from './components/EnvironmentsView.vue';
 import LogDrawer from './components/LogDrawer.vue';
@@ -422,6 +423,71 @@ onUnmounted(() => {
           <span>{{ t.brand }}</span>
         </div>
 
+        <div class="bar-actions">
+          <span
+            class="pill live"
+            :class="{ running: connected }"
+            :title="connected ? t.tips.sseConnected : t.tips.sseReconnecting"
+          >
+            <span class="dot" :class="{ running: connected }" />
+            <span class="live-text">{{ connected ? t.header.connected : t.header.reconnecting }}</span>
+          </span>
+
+          <button
+            class="icon-btn"
+            type="button"
+            :aria-label="t.header.refreshHealth"
+            :title="t.tips.refreshHealth"
+            @click="refreshHealth"
+          >
+            <UiIcon name="pulse" />
+          </button>
+
+          <button
+            v-if="isHost"
+            class="icon-btn"
+            type="button"
+            :aria-label="t.header.restartDashboard"
+            :title="t.tips.restartDashboard"
+            :disabled="restartingDashboard || stoppingDashboard"
+            @click="restartDashboard"
+          >
+            <UiIcon name="restart" :class="{ spin: restartingDashboard }" />
+          </button>
+
+          <button
+            v-if="isHost"
+            class="icon-btn danger"
+            type="button"
+            :aria-label="t.header.stopDashboard"
+            :title="t.tips.stopDashboard"
+            :disabled="restartingDashboard || stoppingDashboard"
+            @click="stopDashboard"
+          >
+            <UiIcon name="power" />
+          </button>
+
+          <button
+            v-if="state?.network && !isHost"
+            class="icon-btn"
+            type="button"
+            :aria-label="t.header.logOut"
+            :title="t.tips.logOut"
+            @click="logOut"
+          >
+            <UiIcon name="logout" />
+          </button>
+
+          <button
+            class="sm ghost mono"
+            type="button"
+            :title="t.tips.langToggle"
+            @click="toggleLang"
+          >
+            {{ i18n.realCurrentLang === 'es' ? 'ES' : 'EN' }}
+          </button>
+        </div>
+
         <nav class="tabs">
           <button
             type="button"
@@ -460,7 +526,7 @@ onUnmounted(() => {
           </button>
         </nav>
 
-        <div class="bar-right">
+        <div class="bar-status">
           <select
             v-if="state && state.environments.length > 1"
             v-model="activeEnvId"
@@ -485,59 +551,6 @@ onUnmounted(() => {
             {{ t.header.issueCount(healthSummary.issues) }}
           </span>
 
-          <button class="sm" type="button" :title="t.tips.refreshHealth" @click="refreshHealth">
-            {{ t.header.refreshHealth }}
-          </button>
-
-          <button
-            v-if="isHost"
-            class="sm"
-            type="button"
-            :title="t.tips.restartDashboard"
-            :disabled="restartingDashboard || stoppingDashboard"
-            @click="restartDashboard"
-          >
-            {{ restartingDashboard ? t.header.restartingDashboard : t.header.restartDashboard }}
-          </button>
-
-          <button
-            v-if="isHost"
-            class="sm danger"
-            type="button"
-            :title="t.tips.stopDashboard"
-            :disabled="restartingDashboard || stoppingDashboard"
-            @click="stopDashboard"
-          >
-            {{ stoppingDashboard ? t.header.stoppingDashboard : t.header.stopDashboard }}
-          </button>
-
-          <span
-            class="pill"
-            :class="{ running: connected }"
-            :title="connected ? t.tips.sseConnected : t.tips.sseReconnecting"
-          >
-            <span class="dot" :class="{ running: connected }" />
-            {{ connected ? t.header.connected : t.header.reconnecting }}
-          </span>
-
-          <button
-            v-if="state?.network && !isHost"
-            class="sm"
-            type="button"
-            :title="t.tips.logOut"
-            @click="logOut"
-          >
-            {{ t.header.logOut }}
-          </button>
-
-          <button
-            class="sm ghost mono"
-            type="button"
-            :title="t.tips.langToggle"
-            @click="toggleLang"
-          >
-            {{ i18n.realCurrentLang === 'es' ? 'ES' : 'EN' }}
-          </button>
         </div>
       </div>
     </header>

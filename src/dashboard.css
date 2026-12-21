@@ -117,13 +117,20 @@ html, body {
   padding: 1px 6px;
 }
 
-.dcon .bar-right {
+/* The actions sit in the title row on a phone; on a wide screen they end the single row. */
+.dcon .bar-status {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
+.dcon .bar-actions { order: 1; display: flex; align-items: center; gap: 6px; }
+
+.dcon .icon { width: 18px; height: 18px; flex: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dcon button.icon-btn { display: inline-grid; place-items: center; width: 34px; padding: 0; flex: none; }
+.dcon .icon.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Page */
 .dcon .page {
@@ -265,6 +272,13 @@ html, body {
   justify-content: space-between;
   flex-wrap: wrap;
 }
+/* The text keeps a readable width: the controls wrap below it instead of squeezing it. */
+.dcon .cmd-info { flex: 1 1 420px; min-width: 0; }
+.dcon .cmd-name { overflow-wrap: anywhere; }
+.dcon .cmd-info button.icon-btn { width: 28px; min-height: 28px; }
+.dcon button.pin.on, .dcon button.pin.on:hover { color: var(--warn); }
+.dcon .cmd-search { max-width: 340px; }
+.dcon .cmd-args { width: 210px; min-height: 28px; font-size: 12.5px; }
 .dcon .cmd-row.disabled-row {
   opacity: 0.78;
 }
@@ -408,6 +422,29 @@ html, body {
   color: var(--accent);
   white-space: nowrap;
 }
+/* Phones */
+@media (max-width: 720px) {
+  .dcon .bar-in { padding: 6px 12px; gap: 8px; min-height: 0; }
+  .dcon .bar-actions { order: 0; margin-left: auto; }
+  .dcon .live-text { display: none; }
+  .dcon .pill.live { padding: 6px; }
+  .dcon .tabs { width: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .dcon .tabs button { flex: 1 0 auto; padding: 6px; font-size: 13px; }
+  .dcon .tabs .count { display: none; }
+  .dcon .bar-status { margin-left: 0; width: 100%; }
+  .dcon .bar-status select { flex: 1; min-width: 0; }
+  .dcon .page { padding: 14px 12px 320px; }
+  .dcon .grid { grid-template-columns: minmax(0, 1fr); }
+  .dcon .cmd-row { padding: 10px 12px; }
+  .dcon .cmd-search { flex-basis: 100%; max-width: none; }
+  .dcon .cmd-info { flex-basis: 100%; }
+  .dcon .cmd-actions { width: 100%; }
+  .dcon .cmd-actions:empty { display: none; }
+  .dcon .cmd-args { flex: 1; width: auto; min-width: 0; }
+  .dcon .param-grid { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .dcon .param-name { white-space: normal; overflow-wrap: anywhere; margin-top: 6px; }
+}
+
 .dcon .example-chip {
   min-height: 24px;
   padding: 2px 8px;

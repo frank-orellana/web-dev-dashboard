@@ -2,6 +2,8 @@
 import { computed, reactive, ref } from 'vue';
 import type { ScriptCategory, ScriptInfo } from '../../server/types.ts';
 import { t } from '../i18n/index.ts';
+import { collapsedCommands, pinnedCommands } from '../preferences.ts';
+import UiIcon from './UiIcon.vue';
 
 const props = defineProps<{
   scripts: ScriptInfo[];
@@ -49,6 +51,16 @@ const filtered = computed(() => {
   });
 });
 
+/** Pinned commands first; otherwise the order of package.json. */
+const shown = computed(() =>
+  [...filtered.value].sort((a, b) => Number(pinnedCommands.has(b.name)) - Number(pinnedCommands.has(a.name))),
+);
+const allCollapsed = computed(() => shown.value.every((s) => collapsedCommands.has(s.name)));
+
+function toggleAll() {
+  collapsedCommands.setAll(shown.value.map((s) => s.name), !allCollapsed.value);
+}
+
 function formatDuration(startedAt?: number, finishedAt?: number): string {
   if (!startedAt) return '0s';
   const end = finishedAt ?? Date.now();
@@ -80,8 +92,7 @@ function applyExample(scriptName: string, example: string) {
       <input
         v-model="search"
         type="search"
-        class="grow"
-        style="max-width: 340px"
+        class="grow cmd-search"
         :placeholder="t.commands.searchPlaceholder"
       />
       <div class="seg">
@@ -97,6 +108,9 @@ function applyExample(scriptName: string, example: string) {
           {{ t.commands.categories[cat] }}
         </option>
       </select>
+      <button v-if="shown.length" type="button" class="sm" @click="toggleAll">
+        {{ allCollapsed ? t.commands.expandAll : t.commands.collapseAll }}
+      </button>
     </div>
 
     <div v-if="!filtered.length" class="card">
@@ -105,14 +119,35 @@ function applyExample(scriptName: string, example: string) {
 
     <div v-else class="cmd-list">
       <div
-        v-for="script in filtered"
+        v-for="script in shown"
         :key="script.name"
         class="cmd-row"
         :class="{ 'disabled-row': !script.runnable }"
       >
-        <div class="grow stack" style="gap: 5px">
+        <div class="cmd-info stack" style="gap: 5px">
           <div class="row">
-            <strong class="mono">{{ script.name }}</strong>
+            <button
+              type="button"
+              class="ghost icon-btn"
+              :aria-expanded="!collapsedCommands.has(script.name)"
+              :aria-label="t.commands.toggleDetails(script.name)"
+              :title="t.commands.toggleDetails(script.name)"
+              @click="collapsedCommands.toggle(script.name)"
+            >
+              <UiIcon :name="collapsedCommands.has(script.name) ? 'chevronRight' : 'chevronDown'" />
+            </button>
+            <strong class="mono cmd-name">{{ script.name }}</strong>
+            <button
+              type="button"
+              class="ghost icon-btn pin"
+              :class="{ on: pinnedCommands.has(script.name) }"
+              :aria-pressed="pinnedCommands.has(script.name)"
+              :aria-label="t.commands.pin(script.name)"
+              :title="t.commands.pin(script.name)"
+              @click="pinnedCommands.toggle(script.name)"
+            >
+              <UiIcon name="star" :filled="pinnedCommands.has(script.name)" />
+            </button>
             <span class="pill" :title="t.tips.cmdCategory">
               {{ t.commands.categories[script.category] }}
             </span>
@@ -157,9 +192,9 @@ function applyExample(scriptName: string, example: string) {
             </span>
           </div>
 
-          <p class="small">{{ script.description }}</p>
-          <p v-if="script.details" class="small muted">{{ script.details }}</p>
-          <div class="row small">
+          <p v-if="!collapsedCommands.has(script.name)" class="small">{{ script.description }}</p>
+          <p v-if="script.details && !collapsedCommands.has(script.name)" class="small muted">{{ script.details }}</p>
+          <div v-if="!collapsedCommands.has(script.name)" class="row small">
             <code class="cmd-code">{{ script.command }}</code>
             <span v-if="!script.runnable && skipReasonText(script)" class="faint">
               · {{ skipReasonText(script) }}
@@ -167,12 +202,12 @@ function applyExample(scriptName: string, example: string) {
           </div>
         </div>
 
-        <div class="row">
+        <div class="row cmd-actions">
           <input
             v-if="script.runnable && script.supportsArgs"
             v-model="argsByScript[script.name]"
             type="text"
-            style="width: 210px; min-height: 28px; font-size: 12.5px"
+            class="cmd-args"
             :placeholder="t.commands.argsPlaceholder"
             :disabled="script.runState?.status === 'running'"
           />

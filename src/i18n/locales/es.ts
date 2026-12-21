@@ -117,6 +117,10 @@ export const es: DashboardMessages = {
       `Ejecutándose desde otro entorno (${target}). Reiniciar lo reemplazará por la copia de esta carpeta.`,
   },
   commands: {
+    expandAll: 'Expandir todo',
+    collapseAll: 'Contraer todo',
+    toggleDetails: (name: string) => `Mostrar u ocultar la descripción de ${name}`,
+    pin: (name: string) => `Fijar ${name} arriba`,
     title: 'Comandos de package.json',
     lede: 'Scripts documentados del entorno activo. Las tareas puntuales pueden ejecutarse aquí con salida en vivo.',
     searchPlaceholder: 'Filtrar comandos o descripciones…',
