@@ -9,6 +9,7 @@ import type {
   ServiceSnapshot,
 } from '../server/types.ts';
 import { dashboardApi, onAccessLost } from './api.ts';
+import { resolveClientUrl } from './links.ts';
 import { waitForRestart } from './restart.ts';
 import { moveLocalPins } from './preferences.ts';
 import { formatRoute, parseRoute, type Route, type Tab } from './route.ts';
@@ -184,25 +185,8 @@ async function runServiceAction(
   }
 }
 
-function resolveClientUrl(rawUrl: string): string {
-  const host = window.location.hostname;
-  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
-    return rawUrl;
-  }
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-      parsed.hostname = host;
-      return parsed.toString();
-    }
-  } catch {
-    // keep raw URL
-  }
-  return rawUrl;
-}
-
 function openUrl(url: string) {
-  window.open(resolveClientUrl(url), '_blank', 'noopener,noreferrer');
+  window.open(resolveClientUrl(url, window.location.hostname), '_blank', 'noopener,noreferrer');
 }
 
 async function startAndOpen(service: ServiceSnapshot) {

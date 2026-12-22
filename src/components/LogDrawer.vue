@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import type { LogEntry, RunSummary } from '../../server/types.ts';
 import { dashboardApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
+import { linkParts, resolveClientUrl } from '../links.ts';
 
 const props = defineProps<{
   title: string;
@@ -80,6 +81,8 @@ watch(
   },
 );
 
+const pageHost = window.location.hostname;
+
 function formatTs(ts: number): string {
   return new Date(ts).toTimeString().slice(0, 8);
 }
@@ -139,7 +142,12 @@ async function copyAll() {
       <p v-if="!filtered.length" class="faint">{{ t.logs.empty }}</p>
       <div v-for="(entry, i) in filtered" :key="i" class="log-line" :class="entry.stream">
         <span class="log-ts">{{ formatTs(entry.ts) }}</span>
-        <span class="log-text">{{ entry.line }}</span>
+        <span class="log-text"><template v-for="(part, p) in linkParts(entry.line)" :key="p"><a
+          v-if="part.url"
+          :href="resolveClientUrl(part.url, pageHost)"
+          target="_blank"
+          rel="noopener noreferrer"
+        >{{ part.text }}</a><template v-else>{{ part.text }}</template></template></span>
       </div>
     </div>
   </aside>
