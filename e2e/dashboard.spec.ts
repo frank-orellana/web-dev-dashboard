@@ -199,3 +199,20 @@ test('on a phone the command text keeps the width of the card and nothing scroll
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   for (const name of [/^Apps & Health/, /^Devices/]) await expect(tab(page, name)).toBeInViewport({ ratio: 1 });
 });
+
+test('renames an environment, and the page has its icons', async ({ page, request }) => {
+  await tab(page, /^Environments/).click();
+  const card = page.locator('article.card').first();
+  const before = await card.getByRole('heading').innerText();
+  for (const name of ['Renamed here', before]) {
+    await card.getByRole('button', { name: 'Edit' }).click();
+    await card.getByLabel('Display name').fill(name);
+    await card.getByRole('button', { name: 'Save' }).click();
+    await expect(card.getByRole('heading')).toHaveText(name);
+  }
+
+  for (const [path, type] of [['/favicon.svg', 'image/svg+xml'], ['/site.webmanifest', 'application/manifest+json']]) {
+    const response = await request.get(path);
+    expect(response.headers()['content-type']).toContain(type);
+  }
+});

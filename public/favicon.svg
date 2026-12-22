@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <linearGradient id="wdd-lo-border" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#c084fc" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Square Base -->
+  <rect x="1.5" y="1.5" width="29" height="29" rx="6.5" fill="#0f172a" stroke="url(#wdd-lo-border)" stroke-width="2" />
+
+  <!-- Top Terminal Tile -->
+  <rect x="5" y="5.5" width="22" height="11" rx="2.5" fill="#1e293b" />
+  <path d="M 8 8.5 L 12 11 L 8 13.5" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  <line x1="14.5" y1="13.5" x2="21.5" y2="13.5" stroke="#818cf8" stroke-width="2.2" stroke-linecap="round" />
+
+  <!-- Bottom 3 Service Status Tiles -->
+  <rect x="5" y="19" width="6.2" height="7.5" rx="2" fill="#1e293b" />
+  <circle cx="8.1" cy="22.75" r="2" fill="#4ade80" />
+
+  <rect x="12.9" y="19" width="6.2" height="7.5" rx="2" fill="#1e293b" />
+  <circle cx="16" cy="22.75" r="2" fill="#38bdf8" />
+
+  <rect x="20.8" y="19" width="6.2" height="7.5" rx="2" fill="#1e293b" />
+  <circle cx="23.9" cy="22.75" r="2" fill="#facc15" />
+</svg>

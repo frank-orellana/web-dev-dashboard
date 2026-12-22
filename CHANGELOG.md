@@ -7,6 +7,7 @@
 - The log drawer can show earlier runs of a command or service. The last five are kept.
 - Web addresses in logs are links.
 - Environments can be renamed, and their folders changed, from the Environments tab.
+- The dashboard has its own icon.
 
 ## 0.2.0 - 2026-12-21
 

@@ -48,6 +48,7 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
 };
 
 // Network access: this PC only over HTTP unless the host has turned on LAN access or HTTPS.
