@@ -650,7 +650,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         const envId = decodeURIComponent(envMatch[1]);
         if (method === 'PATCH') {
           const body = await readBody(req);
-          const record = manager.store.update(envId, {
+          const record = manager.updateEnvironment(envId, {
             name: typeof body.name === 'string' ? body.name : undefined,
             path: typeof body.path === 'string' ? body.path : undefined,
             customServices: Array.isArray(body.customServices)

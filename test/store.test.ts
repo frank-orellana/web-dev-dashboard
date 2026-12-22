@@ -48,3 +48,31 @@ test('EnvironmentStore lists primary and persists registered environments', () =
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('renames any environment, and refuses to move one onto a missing or registered folder', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-store-edit-'));
+  const [primary, one, two] = ['primary', 'one', 'two'].map((name) => {
+    const dir = join(root, name);
+    mkdirSync(dir);
+    return dir;
+  });
+  const configFile = join(root, 'config', 'environments.json');
+  try {
+    const store = new EnvironmentStore(primary, configFile);
+    store.update('primary', { name: 'Main' });
+    assert.equal(new EnvironmentStore(primary, configFile).get('primary')?.name, 'Main');
+    store.update('primary', { name: '' });
+    assert.equal(store.get('primary')?.name, 'primary');
+    assert.throws(() => store.update('primary', { path: one }), /Only the name/);
+
+    const added = store.add({ path: one, name: 'First' });
+    assert.throws(() => store.update(added.id, { path: primary }), /already registered/);
+    assert.throws(() => store.update(added.id, { path: join(root, 'gone') }), /does not exist/);
+    assert.throws(() => store.update(added.id, { path: ' ' }), /required/);
+    assert.equal(store.update(added.id, { path: two }).path, two);
+    rmSync(two, { recursive: true });
+    assert.equal(store.update(added.id, { name: 'Renamed' }).name, 'Renamed');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

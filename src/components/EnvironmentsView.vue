@@ -13,8 +13,30 @@ defineProps<{
 const emit = defineEmits<{
   select: [envId: string];
   add: [payload: { name?: string; path: string; customServices?: CustomServiceDef[] }];
+  update: [envId: string, patch: { name?: string; path?: string }, saved: () => void];
   remove: [envId: string];
 }>();
+
+const editingId = ref('');
+const editName = ref('');
+const editPath = ref('');
+
+function startEdit(env: EnvironmentSnapshot) {
+  editingId.value = env.id;
+  editName.value = env.name;
+  editPath.value = env.path;
+}
+
+function saveEdit(env: EnvironmentSnapshot) {
+  const patch: { name?: string; path?: string } = {};
+  if (editName.value.trim() !== env.name) patch.name = editName.value.trim();
+  if (!env.builtIn && editPath.value.trim() !== env.path) patch.path = editPath.value.trim();
+  const done = () => {
+    editingId.value = '';
+  };
+  if (Object.keys(patch).length) emit('update', env.id, patch, done);
+  else done();
+}
 
 const name = ref('');
 const path = ref('');
@@ -100,6 +122,21 @@ function confirmRemove(env: EnvironmentSnapshot) {
 
         <code class="cmd-code small">{{ env.path }}</code>
 
+        <form v-if="canManage && editingId === env.id" class="stack" @submit.prevent="saveEdit(env)">
+          <label class="field">
+            {{ t.environments.editNameLabel }}
+            <input v-model="editName" type="text" />
+          </label>
+          <label v-if="!env.builtIn" class="field">
+            {{ t.environments.pathLabel }}
+            <input v-model="editPath" type="text" required />
+          </label>
+          <div class="row">
+            <button class="primary sm" type="submit">{{ t.environments.save }}</button>
+            <button class="sm ghost" type="button" @click="editingId = ''">{{ t.environments.cancel }}</button>
+          </div>
+        </form>
+
         <div class="row small muted">
           <span
             class="pill"
@@ -126,10 +163,19 @@ function confirmRemove(env: EnvironmentSnapshot) {
           </button>
 
           <button
+            v-if="canManage && editingId !== env.id"
+            class="sm"
+            type="button"
+            style="margin-left: auto"
+            @click="startEdit(env)"
+          >
+            {{ t.environments.edit }}
+          </button>
+
+          <button
             v-if="canManage && !env.builtIn"
             class="danger sm"
             type="button"
-            style="margin-left: auto"
             :title="t.tips.envRemove"
             @click="confirmRemove(env)"
           >

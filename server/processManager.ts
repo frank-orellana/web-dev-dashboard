@@ -8,6 +8,7 @@ import {
   discoverScripts,
   discoverServices,
   GitInfoCache,
+  isSameFolder,
   runPrefix,
   type SelfDashboard,
 } from './discovery.ts';
@@ -306,6 +307,30 @@ export class DashboardManager {
 
   clearLogs(key: string): void {
     this.logs.set(key, []);
+  }
+
+  /**
+   * Renames an environment or points it at another folder. The folder cannot change while something started
+   * in it still runs, since that would then be listed under the new one.
+   */
+  updateEnvironment(envId: string, patch: Parameters<EnvironmentStore['update']>[1]): EnvironmentRecord {
+    const before = this.store.get(envId);
+    const moves = before !== undefined && patch.path !== undefined && !isSameFolder(before.path, patch.path.trim());
+    const prefixes = [this.serviceKey(envId, ''), this.scriptKey(envId, '')];
+    const ofEnv = (key: string) => prefixes.some((prefix) => key.startsWith(prefix));
+    if (moves) {
+      this.adoptRuns();
+      const busy = [...this.services, ...this.scripts].some(([key, rt]) => ofEnv(key) && rt.run);
+      if (busy) throw new Error('Stop what is running in this environment before changing its folder');
+    }
+    const record = this.store.update(envId, patch);
+    if (moves) {
+      // What was known about the old folder says nothing about the new one.
+      for (const map of [this.services, this.scripts, this.health, this.externalMatches, this.logs]) {
+        for (const key of map.keys()) if (ofEnv(key)) map.delete(key);
+      }
+    }
+    return record;
   }
 
   /** The services of an environment as this dashboard sees them. */

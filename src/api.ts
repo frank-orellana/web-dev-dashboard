@@ -263,6 +263,13 @@ export const dashboardApi = {
     });
   },
 
+  updateEnvironment(envId: string, patch: { name?: string; path?: string }): Promise<{ state: DashboardStateSnapshot }> {
+    return request(`/environments/${encodeURIComponent(envId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
   removeEnvironment(envId: string): Promise<{ state: DashboardStateSnapshot }> {
     return request(`/environments/${encodeURIComponent(envId)}`, {
       method: 'DELETE',

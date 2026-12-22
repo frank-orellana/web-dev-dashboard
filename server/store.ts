@@ -61,10 +61,38 @@ export class EnvironmentStore {
   primaryRecord(): EnvironmentRecord {
     return {
       id: 'primary',
-      name: inferEnvironmentName(this.primaryRoot),
+      name: this.savedNames()[this.primaryKey()] ?? inferEnvironmentName(this.primaryRoot),
       path: this.primaryRoot,
       builtIn: true,
     };
+  }
+
+  // The primary folder is not in the stored list, which other dashboards share, so its name is kept by folder.
+  private namesPath(): string {
+    return join(dirname(this.configPath), 'names.json');
+  }
+
+  private primaryKey(): string {
+    return this.primaryRoot.replace(/\\/g, '/').toLowerCase();
+  }
+
+  private savedNames(): Record<string, string> {
+    try {
+      const saved: unknown = JSON.parse(readFileSync(this.namesPath(), 'utf8'));
+      return Object.fromEntries(
+        Object.entries(saved as object).filter((e): e is [string, string] => typeof e[1] === 'string'),
+      );
+    } catch {
+      return {}; // none saved yet, or unreadable
+    }
+  }
+
+  private renamePrimary(name: string): void {
+    const names = this.savedNames();
+    if (name) names[this.primaryKey()] = name;
+    else delete names[this.primaryKey()];
+    mkdirSync(dirname(this.configPath), { recursive: true });
+    writeFileSync(this.namesPath(), `${JSON.stringify(names, null, 2)}\n`, 'utf8');
   }
 
   private readStored(): EnvironmentRecord[] {
@@ -141,14 +169,27 @@ export class EnvironmentStore {
     id: string,
     patch: { name?: string; path?: string; customServices?: CustomServiceDef[] },
   ): EnvironmentRecord {
-    if (id === 'primary') throw new Error('Cannot modify the primary workspace path');
+    if (id === 'primary') {
+      if (patch.path !== undefined || patch.customServices !== undefined) {
+        throw new Error('Only the name of the primary workspace can change');
+      }
+      if (patch.name !== undefined) this.renamePrimary(patch.name.trim());
+      return this.primaryRecord();
+    }
     const stored = this.readStored();
     const idx = stored.findIndex((e) => e.id === id);
     if (idx < 0) throw new Error(`Environment not found: ${id}`);
 
     const current = stored[idx];
-    const nextPath = patch.path !== undefined ? resolve(patch.path.trim()) : current.path;
-    if (!existsSync(nextPath)) throw new Error(`Directory does not exist: ${nextPath}`);
+    if (patch.path !== undefined && !patch.path.trim()) throw new Error('Path is required');
+    const nextPath = patch.path !== undefined ? resolve(patch.path.trim()) : resolve(current.path);
+    // Renaming an environment whose folder is gone must still work.
+    if (patch.path !== undefined) {
+      if (!existsSync(nextPath)) throw new Error(`Directory does not exist: ${nextPath}`);
+      if (this.list().some((e) => e.id !== id && e.path.toLowerCase() === nextPath.toLowerCase())) {
+        throw new Error(`Environment is already registered for ${nextPath}`);
+      }
+    }
 
     const updated: EnvironmentRecord = {
       ...current,

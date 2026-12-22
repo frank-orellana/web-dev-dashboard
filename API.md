@@ -36,6 +36,10 @@ These apply to every request, from this PC or any other device:
 - **Host-only routes.** These routes return `403 { "error": "host_only" }` to any device other than this PC: `POST /devices/challenge`, `PATCH /devices/settings`, `PATCH` and `DELETE /devices/:id`, `GET` and `PATCH /access`, `POST /access/certificate`, `POST /environments`, `PATCH` and `DELETE /environments/:id`, `POST /dashboard/restart`, and `POST /dashboard/stop`.
 - **Responses** include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin`. The UI pages also send a Content Security Policy.
 
+### Environments
+
+`PATCH /dashboard-api/environments/:id` (this PC only) takes `{ "name"?, "path"?, "customServices"? }` and returns `{ environment, state }`. The primary environment takes only `name`; an empty one restores the folder's own. A `path` change is refused while something started in the environment is running, or when another environment has that folder.
+
 ### Devices
 
 Trusted devices are stored in `DASHBOARD_DEVICES` (default `~/.web-dev-dashboard/devices.json`). Only SHA-256 hashes of tokens are stored. Each device has `expiresAt` (ms since epoch, or `null` for never) and `expired`. The file is written readable only by its owner where the system supports file modes.

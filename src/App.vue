@@ -296,6 +296,16 @@ async function handleAddEnv(payload: {
   }
 }
 
+async function handleUpdateEnv(envId: string, patch: { name?: string; path?: string }, saved: () => void) {
+  try {
+    const res = await dashboardApi.updateEnvironment(envId, patch);
+    state.value = res.state;
+    saved();
+  } catch (err) {
+    setNotice('bad', t.errors.actionFailed(err instanceof Error ? err.message : String(err)));
+  }
+}
+
 async function handleRemoveEnv(envId: string) {
   try {
     const res = await dashboardApi.removeEnvironment(envId);
@@ -688,6 +698,7 @@ onUnmounted(() => {
         :can-manage="isHost"
         @select="(id) => { activeEnvId = id; tab = 'apps'; }"
         @add="handleAddEnv"
+        @update="handleUpdateEnv"
         @remove="handleRemoveEnv"
       />
 
