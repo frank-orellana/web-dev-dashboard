@@ -5,7 +5,7 @@ import { refuseCrossSite, refuseForeignHost } from './requestGuard.ts';
 import { setBaseHeaders } from './security.ts';
 import {
   cookieMaxAgeSeconds,
-  TOOL_COOKIE_NAME,
+  parseCookie,
   DeviceStore,
   extractBearerToken,
   getLanUrls,
@@ -155,6 +155,17 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
     return { ok: true, isLocal: false, device };
   }
 
+  // The cookie holds the tool token, not the dashboard token. It lasts as long as the device is trusted; the
+  // server checks expiry on every request too. Never Secure, also with HTTPS on: the tools that use the guard are
+  // often served over plain HTTP, and a browser would keep a Secure cookie from them. It opens those tools only,
+  // not the dashboard.
+  function setToolCookie(res: ServerResponse, toolToken: string, expiresAt: number | null): void {
+    res.setHeader(
+      'Set-Cookie',
+      `${devices.cookieName}=${encodeURIComponent(toolToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${cookieMaxAgeSeconds(expiresAt)}`,
+    );
+  }
+
   function buildNetworkInfo(
     req: IncomingMessage,
     auth: { isLocal: boolean; device?: TrustedDeviceInfo },
@@ -246,15 +257,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         }
         pairingLimit.recordSuccess(source);
         const { device, rawToken, toolToken } = redeemed;
-        // The cookie holds the tool token, not the dashboard token. It lasts as long as the device is trusted; the
-        // server checks expiry on every request too.
-        const maxAge = cookieMaxAgeSeconds(device.expiresAt);
-        // Never Secure, also with HTTPS on: the tools that use the guard are often served over plain HTTP, and a
-        // browser would keep a Secure cookie from them. It opens those tools only, not the dashboard.
-        res.setHeader(
-          'Set-Cookie',
-          `${TOOL_COOKIE_NAME}=${encodeURIComponent(toolToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
-        );
+        setToolCookie(res, toolToken, device.expiresAt);
         // Both secrets are returned once. The page keeps `token` and sends it as Authorization: Bearer <token>, as do
         // scripts and agents. `toolToken` is for tools that use the guard, when the client is not a browser.
         sendJson(res, 200, { ok: true, device, token: rawToken, toolToken });
@@ -569,6 +572,19 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
         return true;
       }
 
+      // POST /dashboard-api/devices/tool-cookie: the page asks on each load. A browser can hold no cookie, one that
+      // another dashboard replaced, or one an older version marked Secure; the device keeps its access to tools
+      // without pairing again.
+      if (method === 'POST' && path === '/devices/tool-cookie') {
+        if (auth.device) {
+          const held = parseCookie(req.headers.cookie, devices.cookieName);
+          const good = held !== undefined && devices.verifyToolToken(held)?.id === auth.device.id;
+          setToolCookie(res, good ? held : devices.newToolToken(auth.device.id), auth.device.expiresAt);
+        }
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+
       // POST /dashboard-api/devices/logout: a paired device gives up its own access
       if (method === 'POST' && path === '/devices/logout') {
         if (!auth.device) {
@@ -576,7 +592,7 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
           return true;
         }
         revokeDevice(auth.device.id);
-        res.setHeader('Set-Cookie', `${TOOL_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+        res.setHeader('Set-Cookie', `${devices.cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
         sendJson(res, 200, { ok: true });
         return true;
       }

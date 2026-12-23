@@ -313,3 +313,56 @@ test('a device that gives no name is named after its browser and system', () => 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a paired browser that lost or has a foreign tool cookie gets a working one, without pairing again', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-cookie-'));
+  const store = new DeviceStore(join(root, 'devices.json'));
+  const handler = createDashboardApiHandler(
+    new DashboardManager(new EnvironmentStore(root, join(root, 'environments.json')), { startHealthPolling: false }),
+    { devices: store, getRemoteAddress: () => '192.0.2.42' },
+  );
+  const server = createServer((req, res) => void handler(req, res));
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dashboard-api`;
+  try {
+    const { token } = store.createPairingChallenge();
+    const paired = store.redeemPairing({ token });
+    const renew = async (cookie?: string) => {
+      const res = await fetch(`${base}/devices/tool-cookie`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${paired.rawToken}`, ...(cookie && { cookie }) },
+      });
+      assert.equal(res.status, 200);
+      const set = res.headers.get('set-cookie') ?? '';
+      assert.doesNotMatch(set, /Secure/);
+      return set.split(';')[0];
+    };
+
+    const mine = `${store.cookieName}=${paired.toolToken}`;
+    assert.equal(await renew(mine), mine, 'a cookie that works is kept');
+    const replaced = await renew(`${store.cookieName}=from-another-dashboard`);
+    assert.ok(store.verifyToolToken(replaced.split('=')[1]));
+    assert.notEqual(replaced, mine);
+    assert.equal((await fetch(`${base}/devices/tool-cookie`, { method: 'POST' })).status, 401);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a second device list chosen by DASHBOARD_DEVICES gets its own cookie name', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dashboard-cookie-name-'));
+  const before = process.env.DASHBOARD_DEVICES;
+  try {
+    const path = join(root, 'devices.json');
+    delete process.env.DASHBOARD_DEVICES;
+    assert.equal(new DeviceStore(path).cookieName, TOOL_COOKIE_NAME);
+    process.env.DASHBOARD_DEVICES = path;
+    assert.match(new DeviceStore().cookieName, new RegExp(`^${TOOL_COOKIE_NAME}_[0-9a-f]{8}$`));
+  } finally {
+    if (before === undefined) delete process.env.DASHBOARD_DEVICES;
+    else process.env.DASHBOARD_DEVICES = before;
+    rmSync(root, { recursive: true, force: true });
+  }
+});

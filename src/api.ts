@@ -195,6 +195,10 @@ export const dashboardApi = {
   },
 
   /** Gives up this device's own access: the server forgets it, and so does this page. */
+  async renewToolCookie(): Promise<void> {
+    await request('/devices/tool-cookie', { method: 'POST' });
+  },
+
   async logout(): Promise<void> {
     await request('/devices/logout', { method: 'POST' });
     forgetToken();

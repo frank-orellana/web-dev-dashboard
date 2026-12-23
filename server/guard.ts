@@ -5,7 +5,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { savedProtocol } from './access.ts';
 import {
-  TOOL_COOKIE_NAME, DeviceStore, extractBearerToken, isLocalHostHeader, isLocalRequest, parseCookie,
+  DeviceStore, extractBearerToken, isLocalHostHeader, isLocalRequest, parseCookie,
 } from './devices.ts';
 
 const DASHBOARD_PORT = Number(process.env.DASHBOARD_PORT) || 5190;
@@ -52,7 +52,7 @@ export function allowDevice(req: IncomingMessage, res: ServerResponse, store: De
     return false;
   }
   if (isLocalRequest(req.socket.remoteAddress, req.headers.host, req.socket.localAddress)) return true;
-  const token = parseCookie(req.headers.cookie, TOOL_COOKIE_NAME) || extractBearerToken(req.headers.authorization);
+  const token = parseCookie(req.headers.cookie, store.cookieName) || extractBearerToken(req.headers.authorization);
   if (token && store.verifyToolToken(token)) return true;
   if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
     let host = 'localhost';

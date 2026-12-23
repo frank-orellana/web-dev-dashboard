@@ -44,6 +44,19 @@ export function defaultDevicesPath(): string {
   return join(homedir(), '.web-dev-dashboard', 'devices.json');
 }
 
+/**
+ * The tool cookie's name for a device list. Browsers keep one cookie per name for an address, whatever the port,
+ * so a second dashboard with its own list (`pnpm dev`, through `DASHBOARD_DEVICES`) needs its own name, or pairing
+ * with it would lock the device out of the first one's tools.
+ */
+function toolCookieName(devicesPath: string): string {
+  const normal = (path: string) => resolve(path).replace(/\\/g, '/').toLowerCase();
+  const chosen = process.env.DASHBOARD_DEVICES;
+  const usual = join(homedir(), '.web-dev-dashboard', 'devices.json');
+  if (!chosen || normal(chosen) !== normal(devicesPath) || normal(devicesPath) === normal(usual)) return TOOL_COOKIE_NAME;
+  return `${TOOL_COOKIE_NAME}_${hashToken(normal(devicesPath)).slice(0, 8)}`;
+}
+
 export function hashToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
@@ -212,6 +225,7 @@ export function describeUserAgent(userAgent: string | undefined): string | undef
 
 export class DeviceStore {
   readonly filePath: string;
+  readonly cookieName: string;
   private challenges = new Map<string, PairingChallenge>();
 
   /** Parsed once per change of the file: a paired device's every request is checked against it. */
@@ -219,6 +233,7 @@ export class DeviceStore {
 
   constructor(filePath = defaultDevicesPath()) {
     this.filePath = filePath;
+    this.cookieName = toolCookieName(filePath);
   }
 
   private readFile(): FileContents {
@@ -417,6 +432,17 @@ export class DeviceStore {
       }
     }
     return undefined;
+  }
+
+  /** Replaces a device's tool token, for a browser that lost the cookie that held it. */
+  newToolToken(deviceId: string): string {
+    const contents = this.readFile();
+    const device = contents.devices.find((d) => d.id === deviceId);
+    if (!device) throw new Error(`Device not found: ${deviceId}`);
+    const toolToken = randomBytes(32).toString('base64url');
+    device.toolTokenHash = hashToken(toolToken);
+    this.writeFile(contents);
+    return toolToken;
   }
 
   /** True while the device is listed and has not expired. */

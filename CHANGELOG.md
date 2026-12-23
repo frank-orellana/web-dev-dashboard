@@ -5,6 +5,8 @@
 - HTTPS certificates can optionally be signed by a local certificate authority: install it once on a device
   and its browser stops warning.
 - The log drawer can show earlier runs of a command or service. The last five are kept.
+- Fixed: a paired device was sent from a tool back to the dashboard after pairing with a second dashboard on
+  the same PC, or with a cookie left by an earlier version. Opening the dashboard now repairs it.
 - A server another environment is running can be started alongside it, on the next free port if the server
   moves by itself. **Restart** there is now **Take over**.
 - Fixed: stopping a server started beside another environment's also stopped that one.

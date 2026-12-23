@@ -433,6 +433,8 @@ onMounted(async () => {
     const status = await dashboardApi.getAuthStatus();
     authenticated.value = status.authenticated;
     authChecked.value = true;
+    // Puts back the cookie the tools check, if this paired browser lost it.
+    if (status.device) void dashboardApi.renewToolCookie().catch(() => undefined);
     if (status.authenticated) {
       await initAuthenticatedSession();
     }
