@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
+import { removeFolder } from './removeFolder.ts';
 
 async function until(what: string, ready: () => boolean): Promise<void> {
   const deadline = Date.now() + 20_000;
@@ -54,7 +55,7 @@ test('a running script outlives the dashboard, and the next one takes it back an
   } finally {
     await second.stopScript('primary', 'test');
     await second.dispose();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(root);
   }
 });
 
@@ -71,7 +72,7 @@ test('a script that finishes while no dashboard runs is reported with its result
   assert.match(text(second, key), /finished late/);
   assert.match(text(second, key), /Finished with exit code 0/);
   await second.dispose();
-  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await removeFolder(root);
 });
 
 test('with stopOnExit, ending the dashboard stops what it started', async () => {
@@ -83,7 +84,7 @@ test('with stopOnExit, ending the dashboard stops what it started', async () => 
   const pid = Number(/^pid (\d+)/m.exec(text(manager, key))![1]);
   await manager.dispose();
   await until('the process to end', () => !alive(pid));
-  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await removeFolder(root);
 });
 
 test('the logs of earlier runs are kept, up to a limit', async () => {
@@ -104,6 +105,6 @@ test('the logs of earlier runs are kept, up to a limit', async () => {
     assert.equal(manager.getRunLog(key, '1'), undefined);
   } finally {
     await manager.dispose();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeFolder(root);
   }
 });
