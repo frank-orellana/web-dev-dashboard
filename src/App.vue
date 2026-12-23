@@ -11,7 +11,7 @@ import type {
 import { dashboardApi, onAccessLost } from './api.ts';
 import { resolveClientUrl } from './links.ts';
 import { waitForRestart } from './restart.ts';
-import { moveLocalPins } from './preferences.ts';
+import { linkChoice, moveLocalPins } from './preferences.ts';
 import { formatRoute, parseRoute, type Route, type Tab } from './route.ts';
 import CommandsView from './components/CommandsView.vue';
 import UiIcon from './components/UiIcon.vue';
@@ -185,8 +185,10 @@ async function runServiceAction(
   }
 }
 
-function openUrl(url: string) {
-  window.open(resolveClientUrl(url, window.location.hostname), '_blank', 'noopener,noreferrer');
+/** `serviceId` picks that tool's choice between localhost and this PC's address. */
+function openUrl(url: string, serviceId?: string) {
+  const keep = linkChoice.localhost(serviceId);
+  window.open(resolveClientUrl(url, window.location.hostname, keep), '_blank', 'noopener,noreferrer');
 }
 
 async function startAndOpen(service: ServiceSnapshot) {
@@ -211,7 +213,7 @@ async function startAndOpen(service: ServiceSnapshot) {
         (updated.status.state === 'running' || updated.status.state === 'external') &&
         url
       ) {
-        openUrl(url);
+        openUrl(url, service.id);
         break;
       }
       if (updated.status.state === 'crashed') break;
@@ -634,7 +636,7 @@ onUnmounted(() => {
                 @start="runServiceAction(svc, 'start')"
                 @stop="runServiceAction(svc, 'stop')"
                 @restart="runServiceAction(svc, 'restart')"
-                @open="openUrl"
+                @open="(url: string) => openUrl(url, svc.id)"
                 @start-and-open="startAndOpen(svc)"
                 @logs="openLogs(svc.status.logKey)"
               />
@@ -653,7 +655,7 @@ onUnmounted(() => {
                 @start="runServiceAction(svc, 'start')"
                 @stop="runServiceAction(svc, 'stop')"
                 @restart="runServiceAction(svc, 'restart')"
-                @open="openUrl"
+                @open="(url: string) => openUrl(url, svc.id)"
                 @start-and-open="startAndOpen(svc)"
                 @logs="openLogs(svc.status.logKey)"
               />
@@ -672,7 +674,7 @@ onUnmounted(() => {
                 @start="runServiceAction(svc, 'start')"
                 @stop="runServiceAction(svc, 'stop')"
                 @restart="runServiceAction(svc, 'restart')"
-                @open="openUrl"
+                @open="(url: string) => openUrl(url, svc.id)"
                 @start-and-open="startAndOpen(svc)"
                 @logs="openLogs(svc.status.logKey)"
               />

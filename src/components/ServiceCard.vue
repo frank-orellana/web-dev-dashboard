@@ -2,7 +2,9 @@
 import { computed } from 'vue';
 import type { ServiceSnapshot } from '../../server/types.ts';
 import { t } from '../i18n/index.ts';
-import { resolveClientUrl } from '../links.ts';
+import { isLocalPage, resolveClientUrl } from '../links.ts';
+import { linkChoice } from '../preferences.ts';
+import type { ToolLinks } from '../preferences.ts';
 
 const props = defineProps<{
   service: ServiceSnapshot;
@@ -22,8 +24,13 @@ const emit = defineEmits<{
 const effectiveUrl = computed(() => {
   const raw = props.service.status.detectedUrl || props.service.url;
   if (!raw) return undefined;
-  return resolveClientUrl(raw, window.location.hostname);
+  return resolveClientUrl(raw, window.location.hostname, linkChoice.localhost(props.service.id));
 });
+// Where links point only differs on a page opened at this PC's network address.
+const remotePage = !isLocalPage(window.location.hostname);
+const setLinks = (event: Event) => {
+  linkChoice.setTool(props.service.id, (event.target as HTMLSelectElement).value as ToolLinks);
+};
 const isUp = computed(
   () =>
     props.service.status.state === 'running' ||
@@ -105,6 +112,18 @@ const otherEnvTarget = computed(
       <p v-else-if="service.status.state === 'otherEnv'" class="small" style="color: var(--other)">
         {{ t.apps.otherEnvNote(otherEnvTarget || '?') }}
       </p>
+
+      <details v-if="remotePage && !isSelf && service.url" class="small">
+        <summary class="muted">{{ t.apps.advanced }}</summary>
+        <label class="field" style="margin-top: 6px">
+          {{ t.apps.linksLabel }}
+          <select :value="linkChoice.tool(service.id)" @change="setLinks">
+            <option value="">{{ t.apps.linksDefault(linkChoice.all()) }}</option>
+            <option value="address">{{ t.apps.linksAddress }}</option>
+            <option value="localhost">localhost</option>
+          </select>
+        </label>
+      </details>
     </div>
 
     <div class="row" style="margin-top: auto; padding-top: 4px">

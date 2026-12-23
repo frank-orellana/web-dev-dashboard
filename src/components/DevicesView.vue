@@ -11,6 +11,8 @@ import type {
 import { dashboardApi } from '../api.ts';
 import { waitForRestart } from '../restart.ts';
 import { t } from '../i18n/index.ts';
+import { isLocalPage } from '../links.ts';
+import { linkChoice } from '../preferences.ts';
 
 const emit = defineEmits<{
   notice: [kind: 'ok' | 'bad', message: string];
@@ -52,6 +54,9 @@ const movedTo = ref('');
 
 /** Only the computer that runs the dashboard may change devices, network access and folders. */
 const isHost = computed(() => network.value?.isLocalClient === true);
+// Where links point only differs on a page opened at this PC's network address.
+const remotePage = !isLocalPage(window.location.hostname);
+const setLocalhostLinks = (event: Event) => linkChoice.setAll((event.target as HTMLInputElement).checked);
 
 /** Bumped when a pairing code is created. A list fetched before that must not drop the new code. */
 let challengeVersion = 0;
@@ -384,6 +389,15 @@ onUnmounted(() => {
         <p class="lede">{{ t.devices.lede }}</p>
         <p v-if="network && !isHost" class="small muted">{{ t.devices.hostOnly }}</p>
       </div>
+    </div>
+
+    <div v-if="remotePage" class="card">
+      <h2>{{ t.devices.browserTitle }}</h2>
+      <label class="row small" style="cursor: pointer">
+        <input type="checkbox" style="min-height: 0" :checked="linkChoice.all()" @change="setLocalhostLinks" />
+        {{ t.devices.localhostLinks }}
+      </label>
+      <p class="small muted">{{ t.devices.localhostLinksHint }}</p>
     </div>
 
     <div v-if="isHost && access" class="card">

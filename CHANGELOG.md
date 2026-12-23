@@ -6,6 +6,8 @@
   and its browser stops warning.
 - The log drawer can show earlier runs of a command or service. The last five are kept.
 - Web addresses in logs are links.
+- On another device, a browser can be set to open tools at localhost (for `adb reverse`), for all of them or
+  one tool at a time under its Advanced options.
 - Environments can be renamed, and their folders changed, from the Environments tab.
 - The dashboard has its own icon.
 

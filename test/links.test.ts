@@ -20,4 +20,6 @@ test('resolveClientUrl points local addresses at the host this page was opened a
   assert.equal(resolveClientUrl('http://0.0.0.0:80/', '192.0.2.10'), 'http://192.0.2.10/');
   assert.equal(resolveClientUrl('http://localhost:5173', 'localhost'), 'http://localhost:5173');
   assert.equal(resolveClientUrl('https://example.com/', '192.0.2.10'), 'https://example.com/');
+  assert.equal(resolveClientUrl('http://localhost:5173', '192.0.2.10', true), 'http://localhost:5173');
+  assert.equal(resolveClientUrl('http://0.0.0.0:5173/', '192.0.2.10', true), 'http://localhost:5173/');
 });

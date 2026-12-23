@@ -216,3 +216,21 @@ test('renames an environment, and the page has its icons', async ({ page, reques
     expect(response.headers()['content-type']).toContain(type);
   }
 });
+
+test('a browser on another address can open a tool at localhost', async ({ page, baseURL }) => {
+  // The dashboard is only reachable on loopback here, so the other address is one the browser maps to it.
+  const port = new URL(baseURL as string).port;
+  await page.route('http://pc.example/**', async (route) => {
+    const url = route.request().url().replace('http://pc.example', `http://127.0.0.1:${port}`);
+    await route.fulfill({ response: await route.fetch({ url }) });
+  });
+  // The live stream never ends, so it cannot be passed through; the page works from its first state without it.
+  await page.route('http://pc.example/dashboard-api/events**', (route) => route.abort());
+  await page.goto('http://pc.example/');
+  const card = page.locator('article.card', { hasText: 'E2E API' });
+  await expect(card.getByRole('combobox')).toBeHidden();
+  await card.getByText('Advanced options').click();
+  await expect(card.getByText(/pc\.example:\d+/)).toBeVisible();
+  await card.getByRole('combobox').selectOption('localhost');
+  await expect(card.getByText(/localhost:\d+|127\.0\.0\.1:\d+/)).toBeVisible();
+});

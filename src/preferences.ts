@@ -49,3 +49,49 @@ export async function moveLocalPins(save: (name: string) => Promise<unknown>): P
 }
 
 export const collapsedCommands = createNameSet('web-dev-dashboard-collapsed-commands');
+
+export type ToolLinks = '' | 'localhost' | 'address';
+
+/**
+ * Whether this browser opens servers at localhost rather than at this PC's address, as a whole or one tool at a
+ * time. It is for a device whose ports are forwarded to the PC (`adb reverse`). Tools are known by service id,
+ * so a choice holds in every checkout.
+ */
+export function createLinkChoice(key: string) {
+  const read = (): { all: boolean; tools: Map<string, ToolLinks> } => {
+    try {
+      const saved = JSON.parse(globalThis.localStorage?.getItem(key) ?? '{}') as { all?: unknown; tools?: unknown };
+      const tools = Array.isArray(saved.tools) ? saved.tools : [];
+      return { all: saved.all === true, tools: new Map(tools as [string, ToolLinks][]) };
+    } catch {
+      return { all: false, tools: new Map() }; // blocked storage, or not what was saved here
+    }
+  };
+  const choice = reactive(read());
+  const save = () => {
+    try {
+      globalThis.localStorage?.setItem(key, JSON.stringify({ all: choice.all, tools: [...choice.tools] }));
+    } catch {
+      // blocked storage: remembered until the page is closed
+    }
+  };
+  return {
+    all: () => choice.all,
+    setAll(on: boolean) {
+      choice.all = on;
+      save();
+    },
+    tool: (id: string): ToolLinks => choice.tools.get(id) ?? '',
+    setTool(id: string, value: ToolLinks) {
+      if (value) choice.tools.set(id, value);
+      else choice.tools.delete(id);
+      save();
+    },
+    localhost(id?: string): boolean {
+      const own = id === undefined ? undefined : choice.tools.get(id);
+      return own ? own === 'localhost' : choice.all;
+    },
+  };
+}
+
+export const linkChoice = createLinkChoice('web-dev-dashboard-localhost-links');

@@ -1,16 +1,23 @@
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]']);
 
+/** True when the page was opened at a name for the machine the browser is on. */
+export function isLocalPage(pageHost: string): boolean {
+  return !pageHost || LOCAL_HOSTS.has(pageHost);
+}
+
 /**
  * A server's address as this browser can reach it. Servers print and report `localhost`, which on another
  * device means that device, so it becomes the name this page was opened at. Opened at a local name (on the
- * host, or through `adb reverse`), the address is left as it is.
+ * host, or through `adb reverse`), or when this browser asks for localhost, it stays on localhost.
  */
-export function resolveClientUrl(rawUrl: string, pageHost: string): string {
-  if (!pageHost || LOCAL_HOSTS.has(pageHost)) return rawUrl;
+export function resolveClientUrl(rawUrl: string, pageHost: string, keepLocalhost = false): string {
+  if (isLocalPage(pageHost)) return rawUrl;
   try {
     const url = new URL(rawUrl);
     if (!LOCAL_HOSTS.has(url.hostname)) return rawUrl;
-    url.hostname = pageHost;
+    // 0.0.0.0 is what a server listens on, not an address every browser opens.
+    if (keepLocalhost && url.hostname !== '0.0.0.0') return rawUrl;
+    url.hostname = keepLocalhost ? 'localhost' : pageHost;
     return url.toString();
   } catch {
     return rawUrl;

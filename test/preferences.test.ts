@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNameSet, moveLocalPins } from '../src/preferences.ts';
+import { createNameSet, moveLocalPins, createLinkChoice } from '../src/preferences.ts';
 
 test('pinned and collapsed names are saved, reread, and survive unusable storage', async () => {
   const store = new Map<string, string>();
@@ -33,4 +33,17 @@ test('pinned and collapsed names are saved, reread, and survive unusable storage
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else delete (globalThis as { localStorage?: unknown }).localStorage;
   }
+});
+
+test('a tool follows the browser setting for localhost links until it has its own', () => {
+  const links = createLinkChoice('test-links');
+  assert.equal(links.localhost('dev'), false);
+  links.setAll(true);
+  assert.equal(links.localhost('dev'), true);
+  links.setTool('dev', 'address');
+  assert.equal(links.localhost('dev'), false);
+  assert.equal(links.localhost('other'), true);
+  links.setTool('dev', '');
+  assert.equal(links.localhost('dev'), true);
+  assert.equal(links.localhost('constructor'), true);
 });

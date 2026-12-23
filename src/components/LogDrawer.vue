@@ -4,6 +4,7 @@ import type { LogEntry, RunSummary } from '../../server/types.ts';
 import { dashboardApi } from '../api.ts';
 import { t } from '../i18n/index.ts';
 import { linkParts, resolveClientUrl } from '../links.ts';
+import { linkChoice } from '../preferences.ts';
 
 const props = defineProps<{
   title: string;
@@ -82,6 +83,11 @@ watch(
 );
 
 const pageHost = window.location.hostname;
+// A service's log follows that tool's choice. Its key is `svc:<environment>:<service id>`.
+const keepLocalhost = computed(() => {
+  const [kind, , ...id] = props.logKey.split(':');
+  return linkChoice.localhost(kind === 'svc' ? id.join(':') : undefined);
+});
 
 function formatTs(ts: number): string {
   return new Date(ts).toTimeString().slice(0, 8);
@@ -144,7 +150,7 @@ async function copyAll() {
         <span class="log-ts">{{ formatTs(entry.ts) }}</span>
         <span class="log-text"><template v-for="(part, p) in linkParts(entry.line)" :key="p"><a
           v-if="part.url"
-          :href="resolveClientUrl(part.url, pageHost)"
+          :href="resolveClientUrl(part.url, pageHost, keepLocalhost)"
           target="_blank"
           rel="noopener noreferrer"
         >{{ part.text }}</a><template v-else>{{ part.text }}</template></template></span>
