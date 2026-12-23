@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-22
 
 - HTTPS certificates can optionally be signed by a local certificate authority: install it once on a device
   and its browser stops warning.

@@ -1,6 +1,6 @@
 {
   "name": "web-dev-dashboard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local developer dashboard: starts and watches a project's dev, preview and tool servers, shows health and documented package.json scripts (configured by dev-dashboard.json), pairs LAN devices, and manages other local checkouts.",
   "keywords": [
     "dashboard",
