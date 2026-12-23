@@ -40,6 +40,10 @@ These apply to every request, from this PC or any other device:
 
 `PATCH /dashboard-api/environments/:id` (this PC only) takes `{ "name"?, "path"?, "customServices"? }` and returns `{ environment, state }`. The primary environment takes only `name`; an empty one restores the folder's own. A `path` change is refused while something started in the environment is running, or when another environment has that folder.
 
+### Starting beside another server
+
+When something else holds a service's usual port at start, the service is left running beside it. Until it prints its own `localhost` address, its status has `awaitingUrl: true` and no `detectedUrl`, and the service's `url` belongs to the other server. Stopping it leaves the other one alone.
+
 ### Devices
 
 Trusted devices are stored in `DASHBOARD_DEVICES` (default `~/.web-dev-dashboard/devices.json`). Only SHA-256 hashes of tokens are stored. Each device has `expiresAt` (ms since epoch, or `null` for never) and `expired`. The file is written readable only by its owner where the system supports file modes.

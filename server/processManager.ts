@@ -173,6 +173,8 @@ interface ManagedServiceRuntime {
   lastExitCode?: number | null;
   detectedUrl?: string;
   crashed?: boolean;
+  /** The usual port, when something else held it at start: what answers there is not this service. */
+  takenPort?: number;
 }
 
 interface ManagedScriptRuntime {
@@ -191,6 +193,11 @@ interface ExternalMatch {
   origin?: 'thisEnv' | 'otherEnv' | 'unknown';
   otherEnvName?: string;
   otherPath?: string;
+}
+
+/** Where a service answers. The usual address is another server's while this one has not said its own. */
+function serviceUrl(service: ServiceSnapshot): string | undefined {
+  return service.status.awaitingUrl ? undefined : service.status.detectedUrl || service.url;
 }
 
 export class DashboardManager {
@@ -351,20 +358,31 @@ export class DashboardManager {
     if (def.kind === 'dashboard') throw new Error(SELF_CONTROL_MESSAGE);
     this.adoptRuns();
     const key = this.serviceKey(envId, serviceId);
+    // Look before starting: another copy may hold the usual port.
+    if (!this.services.get(key)?.run) await this.refreshHealth();
     const existing = this.services.get(key);
     if (existing?.run && !existing.stopping) {
       return this.computeServiceStatus(envId, def);
     }
 
+    const takenPort = def.port && this.externalMatches.get(key)?.port === def.port ? def.port : undefined;
+    this.externalMatches.delete(key);
+    this.health.delete(key);
     const runtime: ManagedServiceRuntime = { stopping: false, crashed: false };
     this.services.set(key, runtime);
     this.appendLog(key, 'system', `$ ${def.command}  (cwd: ${def.cwd})`);
-    this.followService(key, runtime, startRun(this.runsDir, {
+    const run = startRun(this.runsDir, {
       key,
       command: def.command,
       cwd: def.cwd,
       env: { ...process.env, FORCE_COLOR: '0' },
-    }));
+    });
+    if (takenPort) {
+      run.meta.takenPort = takenPort;
+      run.save();
+      this.appendLog(key, 'system', `Port ${takenPort} is in use. Waiting for this server to print its own address.`);
+    }
+    this.followService(key, runtime, run);
 
     this.emitState();
     // Quick follow-up health check after startup begins
@@ -377,13 +395,14 @@ export class DashboardManager {
     runtime.pid = run.meta.pid || undefined;
     runtime.startedAt = run.meta.startedAt;
     runtime.detectedUrl = run.meta.detectedUrl;
+    runtime.takenPort = run.meta.takenPort;
     run.watch({
       output: (stream, text, ts) => {
         this.appendLog(key, stream, text, ts);
         if (runtime.detectedUrl || stream === 'system') return;
         for (const line of stripAnsi(text).split(/\r?\n/)) {
           const url = extractLocalUrl(line);
-          if (url) {
+          if (url && !(runtime.takenPort && Number(new URL(url).port) === runtime.takenPort)) {
             runtime.detectedUrl = url;
             run.meta.detectedUrl = url;
             if (!run.ended) run.save();
@@ -452,6 +471,8 @@ export class DashboardManager {
     const key = this.serviceKey(envId, serviceId);
     const runtime = this.services.get(key);
     const external = this.externalMatches.get(key);
+    const stopsOwnRun = Boolean(runtime?.run);
+    const alongside = Boolean(runtime?.run && runtime.takenPort);
     if (runtime?.run) {
       runtime.stopping = true;
       runtime.crashed = false;
@@ -469,7 +490,10 @@ export class DashboardManager {
       await this.refreshHealth();
       const status = this.computeServiceStatus(envId, def);
       if (status.state === 'stopped' || !probeTarget) break;
-      const survivorPid = this.externalMatches.get(key)?.pid;
+      const survivor = this.externalMatches.get(key);
+      // What still answers may be another copy's server, which stopping this one must leave alone.
+      if (alongside || (stopsOwnRun && survivor?.origin === 'otherEnv')) break;
+      const survivorPid = survivor?.pid;
       if (attempt === 2 && survivorPid && survivorPid !== process.pid) {
         await killProcessTree(survivorPid);
       }
@@ -514,8 +538,9 @@ export class DashboardManager {
     while (Date.now() < deadline) {
       await this.refreshHealth();
       const snap = this.getServiceSnapshot(envId, serviceId);
-      const url = snap.status.detectedUrl || snap.url;
-      if (snap.status.state === 'running' || snap.status.state === 'external' || snap.status.state === 'self') {
+      const url = serviceUrl(snap);
+      const up = snap.status.state === 'running' || snap.status.state === 'external' || snap.status.state === 'self';
+      if (up && !snap.status.awaitingUrl) {
         return { ready: true, status: snap.status, url };
       }
       if (snap.status.state === 'crashed') {
@@ -524,7 +549,7 @@ export class DashboardManager {
       await new Promise((r) => setTimeout(r, 400));
     }
     const snap = this.getServiceSnapshot(envId, serviceId);
-    return { ready: false, status: snap.status, url: snap.status.detectedUrl || snap.url };
+    return { ready: false, status: snap.status, url: serviceUrl(snap) };
   }
 
   async ensureService(
@@ -534,7 +559,7 @@ export class DashboardManager {
   ): Promise<{ ready: boolean; started: boolean; status: ServiceStatus; url?: string }> {
     await this.refreshHealth();
     const current = this.getServiceSnapshot(envId, serviceId);
-    const currentUrl = current.status.detectedUrl || current.url;
+    const currentUrl = serviceUrl(current);
     if (
       current.status.state === 'running' ||
       current.status.state === 'external' ||
@@ -679,7 +704,8 @@ export class DashboardManager {
 
           // Managed service: probe its detected or default URL directly.
           if (runtime?.run) {
-            const targetUrl = runtime.detectedUrl || def.healthUrl || def.url;
+            const usualUrl = runtime.takenPort ? undefined : def.healthUrl || def.url;
+            const targetUrl = runtime.detectedUrl || usualUrl;
             if (!targetUrl) continue;
             tasks.push(
               cachedProbe(targetUrl).then((probe) => updateHealth(key, probe, undefined)),
@@ -779,9 +805,11 @@ export class DashboardManager {
   private computeServiceStatus(envId: string, def: ServiceDef): ServiceStatus {
     const key = this.serviceKey(envId, def.id);
     const runtime = this.services.get(key);
-    const external = this.externalMatches.get(key);
-    const probe = this.health.get(key);
     const managed = Boolean(runtime?.run);
+    const awaitingUrl = Boolean(runtime?.run && runtime.takenPort && !runtime.detectedUrl);
+    // A running service of our own is described by itself, not by what else was found.
+    const external = managed ? undefined : this.externalMatches.get(key);
+    const probe = awaitingUrl ? undefined : this.health.get(key);
 
     // This process is serving the request that asks, so it is running by definition.
     if (def.kind === 'dashboard') {
@@ -794,7 +822,7 @@ export class DashboardManager {
         state = 'running';
       } else if (runtime?.startedAt && Date.now() - runtime.startedAt < 25_000) {
         state = 'starting';
-      } else if (!def.healthUrl && !def.url) {
+      } else if (awaitingUrl || (!def.healthUrl && !def.url)) {
         state = 'running';
       } else {
         state = 'unhealthy';
@@ -812,6 +840,7 @@ export class DashboardManager {
       startedAt: runtime?.startedAt,
       lastExitCode: runtime?.lastExitCode,
       detectedUrl: runtime?.detectedUrl ?? external?.url,
+      awaitingUrl: awaitingUrl || undefined,
       externalEnvName: external?.otherEnvName,
       externalPath: external?.otherPath,
       health: probe,

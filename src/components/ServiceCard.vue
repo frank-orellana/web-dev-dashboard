@@ -22,6 +22,7 @@ const emit = defineEmits<{
 }>();
 
 const effectiveUrl = computed(() => {
+  if (props.service.status.awaitingUrl) return undefined;
   const raw = props.service.status.detectedUrl || props.service.url;
   if (!raw) return undefined;
   return resolveClientUrl(raw, window.location.hostname, linkChoice.localhost(props.service.id));
@@ -46,6 +47,7 @@ const isManaged = computed(() => props.service.status.managed);
 const isExternalLike = computed(
   () => props.service.status.state === 'external' || props.service.status.state === 'otherEnv',
 );
+const inOtherEnv = computed(() => props.service.status.state === 'otherEnv');
 const canControl = computed(() => isManaged.value || isExternalLike.value);
 const canStop = computed(
   () => isManaged.value || (isExternalLike.value && Boolean(props.service.status.pid)),
@@ -106,6 +108,8 @@ const otherEnvTarget = computed(
         </span>
       </div>
 
+      <p v-if="service.status.awaitingUrl" class="small faint">{{ t.apps.awaitingUrl }}</p>
+
       <p v-if="service.status.state === 'external'" class="small faint">
         {{ t.apps.externalNote }}
       </p>
@@ -148,25 +152,25 @@ const otherEnvTarget = computed(
       </button>
 
       <button
-        v-if="!canControl && !isSelf"
+        v-if="(!canControl && !isSelf) || inOtherEnv"
         class="ok sm"
         type="button"
-        :title="t.tips.startService"
+        :title="inOtherEnv ? t.tips.startAlongside : t.tips.startService"
         :disabled="busy || opening"
         @click="emit('start')"
       >
-        {{ t.apps.start }}
+        {{ inOtherEnv ? t.apps.startAlongside : t.apps.start }}
       </button>
 
       <button
         v-if="canControl"
         class="sm"
         type="button"
-        :title="t.tips.restartService"
+        :title="inOtherEnv ? t.tips.takeOver : t.tips.restartService"
         :disabled="busy"
         @click="emit('restart')"
       >
-        {{ t.apps.restart }}
+        {{ inOtherEnv ? t.apps.takeOver : t.apps.restart }}
       </button>
 
       <button

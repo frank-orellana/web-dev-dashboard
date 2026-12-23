@@ -60,6 +60,8 @@ export interface ServiceStatus {
   startedAt?: number;
   lastExitCode?: number | null;
   detectedUrl?: string;
+  /** Started beside another server on its usual port, and its own address is not known yet. */
+  awaitingUrl?: boolean;
   externalEnvName?: string;
   externalPath?: string;
   health?: HealthProbe;

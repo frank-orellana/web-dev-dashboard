@@ -208,7 +208,7 @@ async function startAndOpen(service: ServiceSnapshot) {
         .find((e) => e.id === env.id)
         ?.services.find((s) => s.id === service.id);
       if (!updated) break;
-      const url = updated.status.detectedUrl || updated.url;
+      const url = updated.status.awaitingUrl ? undefined : updated.status.detectedUrl || updated.url;
       if (
         (updated.status.state === 'running' || updated.status.state === 'external') &&
         url

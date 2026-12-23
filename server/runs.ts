@@ -25,6 +25,8 @@ export interface RunMeta {
   startedAt: number;
   args?: string;
   detectedUrl?: string;
+  /** The service's usual port, when something else held it at start. */
+  takenPort?: number;
 }
 
 export interface RunHandlers {
