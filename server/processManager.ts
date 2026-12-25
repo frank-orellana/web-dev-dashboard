@@ -359,7 +359,6 @@ export class DashboardManager {
     const { def } = this.findService(envId, serviceId);
     if (def.kind === 'dashboard') throw new Error(SELF_CONTROL_MESSAGE);
     const args = checkScriptArgs(extraArgs);
-    if (args && !def.params) throw new Error(`Service "${serviceId}" declares no parameters, so it takes no arguments`);
     // npm passes a script only what follows `--`.
     const separator = /^npm\b/.test(def.command) && !def.command.includes(' -- ') ? ' -- ' : ' ';
     const command = args ? `${def.command}${separator}${args}` : def.command;

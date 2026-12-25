@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Parameters of commands, and of services that declare them, can be picked under **Options**: checkboxes,
-  lists and text fields.
+- Parameters of commands and services can be picked under **Options**: checkboxes, lists and text fields, or
+  typed freely. Each browser remembers them and shows the command it will run. Vite apps offer `--host` and
+  `--port` without any configuration.
 - Server links can be copied. On the PC itself, the addresses for other devices are listed too.
 
 ## 0.3.0 - 2026-12-22

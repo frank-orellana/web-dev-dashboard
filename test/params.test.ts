@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { computed, reactive } from 'vue';
 import { typedParam } from '../server/params.ts';
 import { DashboardManager } from '../server/processManager.ts';
 import { EnvironmentStore } from '../server/store.ts';
@@ -36,7 +37,16 @@ test('picked values become arguments in the declared order', () => {
   assert.equal(exampleValue({ name: '<port>', description: '', example: '4174' }), '4174');
 });
 
-test('a service takes arguments only when it declares parameters, and keeps them over a restart', async () => {
+test('a preview notices a value picked for the first time', () => {
+  const values = reactive<Record<string, string>>({});
+  const params = [typedParam({ name: '--port <n>', description: '' })];
+  const preview = computed(() => composeArgs(params, values));
+  assert.equal(preview.value, '');
+  values['--port <n>'] = '5300';
+  assert.equal(preview.value, '--port 5300');
+});
+
+test('a service takes arguments, keeps them over a restart, and drops them when given none', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dashboard-params-'));
   writeFileSync(join(root, 'server.js'), 'console.log("args", process.argv.slice(2).join(" ")); setInterval(() => {}, 1000);');
   writeFileSync(join(root, 'dev-dashboard.json'), JSON.stringify({
@@ -50,10 +60,10 @@ test('a service takes arguments only when it declares parameters, and keeps them
     stopOnExit: true,
   });
   try {
-    await assert.rejects(manager.startService('primary', 'without', '--x'), /takes no arguments/);
     await assert.rejects(manager.startService('primary', 'with', '--x; echo no'), /may not contain/);
     assert.equal((await manager.startService('primary', 'with', '--x')).args, '--x');
     assert.equal((await manager.restartService('primary', 'with')).args, '--x');
+    assert.equal((await manager.restartService('primary', 'with', '')).args, undefined);
     await manager.stopService('primary', 'with');
   } finally {
     await manager.dispose();

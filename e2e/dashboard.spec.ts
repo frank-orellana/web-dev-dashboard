@@ -240,6 +240,10 @@ test('a command parameter is picked with a checkbox and reaches the command', as
   const row = page.locator('.cmd-row', { hasText: 'hello' }).first();
   await row.getByRole('button', { name: /Parameters|Options/ }).click();
   await row.getByRole('checkbox', { name: '--shout' }).check();
+  await expect(row.locator('.cmd-preview')).toContainText('npm run hello -- --shout');
+  // Remembered by this browser.
+  await page.reload();
+  await expect(row.locator('.cmd-preview')).toContainText('npm run hello -- --shout');
   await row.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.locator('.log-body')).toContainText('--shout');
 });

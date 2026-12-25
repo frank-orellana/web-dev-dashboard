@@ -43,7 +43,7 @@ These apply to every request, from this PC or any other device:
 
 ### Start arguments
 
-`start`, `restart` and `ensure` on a service take `{ "args": "--port 1" }` when the service declares `params`; others refuse it. The same characters are refused as for scripts. A `restart` without `args` uses those of the last start.
+`start`, `restart` and `ensure` on a service take `{ "args": "--port 1" }`. The same characters are refused as for scripts. A `restart` without `args` uses those of the last start; an empty string starts with none.
 
 ### Starting beside another server
 

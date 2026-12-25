@@ -107,6 +107,9 @@ export const es: DashboardMessages = {
     options: 'Opciones',
     otherAddresses: 'Direcciones para otros dispositivos',
     startedWith: 'Iniciado con',
+    extraArgs: 'Argumentos adicionales',
+    willRun: 'Se ejecutará',
+    resetOptions: 'Restablecer',
     linksLabel: 'Enlaces de esta herramienta, en este navegador',
     linksDefault: (localhost: boolean) => `Ajuste del navegador (${localhost ? 'localhost' : 'dirección de este equipo'})`,
     linksAddress: 'Dirección de este equipo',
@@ -128,7 +131,7 @@ export const es: DashboardMessages = {
     exitCode: (code: number) => `Última salida ${code}`,
     externalNote: 'Iniciado desde esta carpeta fuera del panel (ej. en otra terminal).',
     otherEnvNote: (target: string) =>
-      `Ejecutándose desde otro entorno (${target}). Reiniciar lo reemplazará por la copia de esta carpeta.`,
+      `Ejecutándose desde otro entorno (${target}). Reemplazar lo sustituye por la copia de esta carpeta.`,
   },
   commands: {
     favorites: 'Favoritos',

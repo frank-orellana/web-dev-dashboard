@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import type { ServiceSnapshot } from '../../server/types.ts';
 import { t } from '../i18n/index.ts';
 import { isLocalPage, resolveClientUrl } from '../links.ts';
-import { composeArgs, paramValues } from '../params.ts';
+import { clearValues, commandPreview, composeArgs, EXTRA, paramValues } from '../params.ts';
 import { linkChoice } from '../preferences.ts';
 import CopyButton from './CopyButton.vue';
 import ParamFields from './ParamFields.vue';
@@ -38,8 +38,13 @@ const setLinks = (event: Event) => {
   linkChoice.setTool(props.service.id, (event.target as HTMLSelectElement).value as ToolLinks);
 };
 const values = computed(() => paramValues(`svc:${props.service.id}`));
-/** Undefined when nothing is picked, so a restart keeps what the service was started with. */
-const pickedArgs = () => composeArgs(props.service.params, values.value) || undefined;
+const extra = computed(() => (typeof values.value[EXTRA] === 'string' ? (values.value[EXTRA] as string) : ''));
+const pickedArgs = computed(() => composeArgs(props.service.params, values.value, extra.value));
+const setExtra = (event: Event) => {
+  const chosen = values.value;
+  chosen[EXTRA] = (event.target as HTMLInputElement).value;
+};
+const reset = () => clearValues(`svc:${props.service.id}`);
 // On the PC itself the links say localhost, so the addresses for other devices are listed too.
 const otherAddresses = computed(() => {
   const url = effectiveUrl.value;
@@ -141,11 +146,19 @@ const otherEnvTarget = computed(
         </div>
       </details>
 
-      <details v-if="service.params?.length && !isSelf" class="small">
+      <details v-if="!isSelf" class="small">
         <summary class="muted">{{ t.apps.options }}</summary>
-        <ParamFields :params="service.params" :values="values" />
-        <p v-if="pickedArgs()" class="faint"><code class="cmd-code">{{ pickedArgs() }}</code></p>
+        <ParamFields v-if="service.params?.length" :params="service.params" :values="values" />
+        <label class="field" style="margin-top: 6px">
+          {{ t.apps.extraArgs }}
+          <input type="text" :value="extra" :placeholder="t.commands.argsPlaceholder" @input="setExtra" />
+        </label>
+        <p class="faint">{{ t.apps.willRun }} <code class="cmd-code">{{ commandPreview(service.command, pickedArgs) }}</code></p>
+        <button v-if="pickedArgs" class="sm ghost" type="button" @click="reset">{{ t.apps.resetOptions }}</button>
       </details>
+      <p v-if="pickedArgs && !isSelf" class="small">
+        {{ t.apps.willRun }} <code class="cmd-code">{{ commandPreview(service.command, pickedArgs) }}</code>
+      </p>
       <p v-if="service.status.args" class="small faint">{{ t.apps.startedWith }} <code class="cmd-code">{{ service.status.args }}</code></p>
 
       <details v-if="remotePage && !isSelf && service.url" class="small">
@@ -177,7 +190,7 @@ const otherEnvTarget = computed(
         type="button"
         :title="t.tips.startAndOpen"
         :disabled="busy || opening"
-        @click="emit('startAndOpen', pickedArgs())"
+        @click="emit('startAndOpen', pickedArgs)"
       >
         {{ opening ? t.apps.opening : t.apps.startAndOpen }}
       </button>
@@ -188,7 +201,7 @@ const otherEnvTarget = computed(
         type="button"
         :title="inOtherEnv ? t.tips.startAlongside : t.tips.startService"
         :disabled="busy || opening"
-        @click="emit('start', pickedArgs())"
+        @click="emit('start', pickedArgs)"
       >
         {{ inOtherEnv ? t.apps.startAlongside : t.apps.start }}
       </button>
@@ -199,7 +212,7 @@ const otherEnvTarget = computed(
         type="button"
         :title="inOtherEnv ? t.tips.takeOver : t.tips.restartService"
         :disabled="busy"
-        @click="emit('restart', pickedArgs())"
+        @click="emit('restart', pickedArgs)"
       >
         {{ inOtherEnv ? t.apps.takeOver : t.apps.restart }}
       </button>

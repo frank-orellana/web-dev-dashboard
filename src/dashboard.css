@@ -455,6 +455,7 @@ html, body {
 /* A long list scrolls by itself, so the Run button above stays close. */
 .dcon .param-list { max-height: 60vh; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; margin-top: 6px; }
 .dcon .param p { margin: 2px 0 0; }
+.dcon .cmd-preview { flex-basis: 100%; overflow-wrap: anywhere; }
 .dcon .param-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .dcon .param-check input { min-height: 0; }
 .dcon .param-value { display: flex; flex-direction: column; gap: 3px; }

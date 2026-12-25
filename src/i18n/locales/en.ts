@@ -105,6 +105,9 @@ export const en = {
     options: 'Options',
     otherAddresses: 'Addresses for other devices',
     startedWith: 'Started with',
+    extraArgs: 'Extra arguments',
+    willRun: 'Will run',
+    resetOptions: 'Reset',
     linksLabel: 'Links of this tool, in this browser',
     linksDefault: (localhost: boolean) => `Browser setting (${localhost ? 'localhost' : "this PC's address"})`,
     linksAddress: "This PC's address",
@@ -126,7 +129,7 @@ export const en = {
     exitCode: (code: number) => `Last exit ${code}`,
     externalNote: 'Started from this folder outside this dashboard (e.g. another terminal).',
     otherEnvNote: (target: string) =>
-      `Running from another environment (${target}). Restarting will replace it with this folder's copy.`,
+      `Running from another environment (${target}). Take over replaces it with this folder's copy.`,
   },
   commands: {
     favorites: 'Favorites',

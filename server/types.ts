@@ -42,7 +42,7 @@ export interface ServiceDef {
   titleHint?: string;
   /** Optional command-line substrings to match external processes on alternate ports. */
   cmdHints?: string[];
-  /** Arguments that can be picked before starting. A service without them takes none. */
+  /** Arguments that can be picked before starting, besides any typed freely. */
   params?: ScriptParamDoc[];
 }
 

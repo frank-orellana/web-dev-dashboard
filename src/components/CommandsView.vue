@@ -2,13 +2,14 @@
 import { computed, reactive, ref } from 'vue';
 import type { ScriptCategory, ScriptInfo } from '../../server/types.ts';
 import { t } from '../i18n/index.ts';
-import { composeArgs, paramValues } from '../params.ts';
+import { clearValues, commandPreview, composeArgs, EXTRA, paramValues } from '../params.ts';
 import { collapsedCommands } from '../preferences.ts';
 import ParamFields from './ParamFields.vue';
 import UiIcon from './UiIcon.vue';
 
 const props = defineProps<{
   scripts: ScriptInfo[];
+  packageManager: 'pnpm' | 'npm' | 'yarn';
   /** Favorite script names. */
   pinned: string[];
 }>();
@@ -23,7 +24,6 @@ const emit = defineEmits<{
 const search = ref('');
 const onlyRunnable = ref(false);
 const category = ref<'all' | ScriptCategory>('all');
-const argsByScript = reactive<Record<string, string>>({});
 const expanded = reactive<Record<string, boolean>>({});
 
 const categories: ('all' | ScriptCategory)[] = [
@@ -88,10 +88,22 @@ function skipReasonText(script: ScriptInfo): string | undefined {
 }
 
 const argsFor = (script: ScriptInfo) =>
-  composeArgs(script.params, paramValues(`cmd:${script.name}`), argsByScript[script.name]);
+  composeArgs(script.params, paramValues(`cmd:${script.name}`), extraOf(script.name));
+
+const extraOf = (name: string) => {
+  const value = paramValues(`cmd:${name}`)[EXTRA];
+  return typeof value === 'string' ? value : '';
+};
+
+function setExtra(name: string, value: string) {
+  paramValues(`cmd:${name}`)[EXTRA] = value;
+}
+
+const previewOf = (script: ScriptInfo) =>
+  commandPreview(props.packageManager === 'npm' ? `npm run ${script.name}` : `${props.packageManager} ${script.name}`, argsFor(script));
 
 function applyExample(scriptName: string, example: string) {
-  argsByScript[scriptName] = example;
+  setExtra(scriptName, example);
 }
 </script>
 
@@ -223,7 +235,8 @@ function applyExample(scriptName: string, example: string) {
         <div class="row cmd-actions">
           <input
             v-if="script.runnable && script.supportsArgs"
-            v-model="argsByScript[script.name]"
+            :value="extraOf(script.name)"
+            @input="setExtra(script.name, ($event.target as HTMLInputElement).value)"
             type="text"
             class="cmd-args"
             :placeholder="t.commands.argsPlaceholder"
@@ -261,6 +274,11 @@ function applyExample(scriptName: string, example: string) {
           </button>
         </div>
 
+        <div v-if="script.runnable && argsFor(script)" class="row small cmd-preview">
+          {{ t.apps.willRun }} <code class="cmd-code">{{ previewOf(script) }}</code>
+          <button class="sm ghost" type="button" @click="clearValues(`cmd:${script.name}`)">{{ t.apps.resetOptions }}</button>
+        </div>
+
         <div v-if="expanded[script.name] && script.params?.length" class="cmd-params">
           <h4>{{ t.commands.paramsTitle }}</h4>
           <ParamFields
@@ -268,8 +286,6 @@ function applyExample(scriptName: string, example: string) {
             :values="paramValues(`cmd:${script.name}`)"
             :disabled="!script.runnable || script.runState?.status === 'running'"
           />
-          <p v-if="script.runnable && argsFor(script)" class="small faint"><code class="cmd-code">{{ argsFor(script) }}</code></p>
-
           <div v-if="script.runnable && script.examples?.length" class="row" style="margin-top: 4px">
             <span class="small muted">{{ t.commands.examplesTitle }}:</span>
             <button

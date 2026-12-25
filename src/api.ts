@@ -232,7 +232,7 @@ export const dashboardApi = {
   ): Promise<{ status: ServiceStatus; state: DashboardStateSnapshot }> {
     return request(
       `/services/${encodeURIComponent(envId)}/${encodeURIComponent(serviceId)}/${action}`,
-      { method: 'POST', body: args ? JSON.stringify({ args }) : undefined },
+      { method: 'POST', body: args === undefined ? undefined : JSON.stringify({ args }) },
     );
   },
 

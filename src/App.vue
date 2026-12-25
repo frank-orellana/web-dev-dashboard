@@ -692,6 +692,7 @@ onUnmounted(() => {
       <CommandsView
         v-else-if="tab === 'commands' && activeEnv"
         :scripts="activeEnv.scripts"
+        :package-manager="activeEnv.packageManager"
         :pinned="state?.pinnedScripts ?? []"
         @pin="handlePin"
         @run="handleRunScript"

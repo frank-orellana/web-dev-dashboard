@@ -6,6 +6,7 @@ import { typedParams } from './params.ts';
 import { recognizeCommand } from './recognize.ts';
 import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
+  ScriptParamDoc,
   CustomServiceDef,
   DevDashboardManifest,
   EnvironmentRecord,
@@ -310,6 +311,7 @@ function discoverToolDirs(dir: string, pm: 'pnpm' | 'npm' | 'yarn', relDirs: str
         port,
         titleHint,
         cmdHints: [`${normRel}/${entry.name}`],
+        params: typedParams(loadManifest(toolPath)?.scripts?.dev?.params) ?? viteParams(toolPkg.scripts.dev),
       });
     }
   }
@@ -356,6 +358,16 @@ function dashboardServiceDef(
  * the dashboard is listed as a service in place of the generic dev/start/preview servers, which would
  * point at a port nothing listens on.
  */
+/** The options offered for a script that runs Vite, when the project declares none. */
+function viteParams(script: string | undefined): ScriptParamDoc[] | undefined {
+  const tool = script ? recognizeCommand(script)?.tool : undefined;
+  if (!script || (tool !== 'vite' && tool !== 'vite preview')) return undefined;
+  return typedParams([
+    ...(/--host\b/.test(script) ? [] : [{ name: '--host', description: 'Listen on the network too, so other devices can open it.' }]),
+    { name: '--port <n>', description: 'Listen on this port.' },
+  ]);
+}
+
 /** The script a command such as `pnpm dev` or `npm run dev` runs; empty for anything else. */
 function scriptRunBy(command: string): string {
   return /^(?:pnpm|yarn|npm run)(?: run)? ([\w:.-]+)$/.exec(command.trim())?.[1] ?? '';
@@ -390,7 +402,9 @@ export function discoverServices(env: EnvironmentRecord, self?: SelfDashboard): 
         port: svc.port,
         titleHint: svc.titleHint,
         cmdHints: svc.cmdHints,
-        params: typedParams(svc.params ?? manifest.scripts?.[scriptRunBy(svc.command)]?.params),
+        params:
+          typedParams(svc.params ?? manifest.scripts?.[scriptRunBy(svc.command)]?.params) ??
+          viteParams(readJson<PkgJson>(join(dir, 'package.json'))?.scripts?.[scriptRunBy(svc.command)]),
       });
     }
   } else if (!runsThisDashboard) {
@@ -404,6 +418,7 @@ export function discoverServices(env: EnvironmentRecord, self?: SelfDashboard): 
         name: `${env.name} (dev)`,
         description: scripts.dev,
         command: runPrefix(pm, 'dev'),
+        params: viteParams(scripts.dev),
         cwd: dir,
         url: `http://localhost:${port}`,
         healthUrl: `http://127.0.0.1:${port}`,
@@ -431,6 +446,7 @@ export function discoverServices(env: EnvironmentRecord, self?: SelfDashboard): 
         name: `${env.name} (preview)`,
         description: scripts.preview,
         command: runPrefix(pm, 'preview'),
+        params: viteParams(scripts.preview),
         cwd: dir,
         url: 'http://localhost:4173',
         healthUrl: 'http://127.0.0.1:4173',
