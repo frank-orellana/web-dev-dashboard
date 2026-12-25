@@ -2,7 +2,9 @@
 import { computed, reactive, ref } from 'vue';
 import type { ScriptCategory, ScriptInfo } from '../../server/types.ts';
 import { t } from '../i18n/index.ts';
+import { composeArgs, paramValues } from '../params.ts';
 import { collapsedCommands } from '../preferences.ts';
+import ParamFields from './ParamFields.vue';
 import UiIcon from './UiIcon.vue';
 
 const props = defineProps<{
@@ -84,6 +86,9 @@ function skipReasonText(script: ScriptInfo): string | undefined {
   if (script.reason) return t.commands.reasons[script.reason];
   return undefined;
 }
+
+const argsFor = (script: ScriptInfo) =>
+  composeArgs(script.params, paramValues(`cmd:${script.name}`), argsByScript[script.name]);
 
 function applyExample(scriptName: string, example: string) {
   argsByScript[scriptName] = example;
@@ -230,7 +235,7 @@ function applyExample(scriptName: string, example: string) {
             class="primary sm"
             type="button"
             :title="t.tips.cmdRun"
-            @click="emit('run', script.name, argsByScript[script.name] ?? '')"
+            @click="emit('run', script.name, argsFor(script))"
           >
             {{ t.commands.run }}
           </button>
@@ -258,27 +263,12 @@ function applyExample(scriptName: string, example: string) {
 
         <div v-if="expanded[script.name] && script.params?.length" class="cmd-params">
           <h4>{{ t.commands.paramsTitle }}</h4>
-          <div class="param-grid">
-            <template v-for="param in script.params" :key="param.name">
-              <code class="param-name">{{ param.name }}</code>
-              <div>
-                <span>{{ param.description }}</span>
-                <span v-if="param.default" class="faint">
-                  ({{ t.commands.paramDefault(param.default) }})
-                </span>
-                <button
-                  v-if="script.runnable && param.example"
-                  type="button"
-                  class="example-chip ghost"
-                  style="margin-left: 6px"
-                  :title="t.tips.cmdExample"
-                  @click="applyExample(script.name, param.example)"
-                >
-                  {{ param.example }}
-                </button>
-              </div>
-            </template>
-          </div>
+          <ParamFields
+            :params="script.params"
+            :values="paramValues(`cmd:${script.name}`)"
+            :disabled="!script.runnable || script.runState?.status === 'running'"
+          />
+          <p v-if="script.runnable && argsFor(script)" class="small faint"><code class="cmd-code">{{ argsFor(script) }}</code></p>
 
           <div v-if="script.runnable && script.examples?.length" class="row" style="margin-top: 4px">
             <span class="small muted">{{ t.commands.examplesTitle }}:</span>

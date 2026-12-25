@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createFileReader } from './fileCache.ts';
+import { typedParams } from './params.ts';
 import { recognizeCommand } from './recognize.ts';
 import { readHtmlTitle } from './externalDiscovery.ts';
 import type {
@@ -151,7 +152,7 @@ export function classifyScript(
     reason,
     reasonText: manifestDoc?.reason,
     supportsArgs,
-    params: manifestDoc?.params,
+    params: typedParams(manifestDoc?.params),
     examples: manifestDoc?.examples,
   };
 }
@@ -355,6 +356,11 @@ function dashboardServiceDef(
  * the dashboard is listed as a service in place of the generic dev/start/preview servers, which would
  * point at a port nothing listens on.
  */
+/** The script a command such as `pnpm dev` or `npm run dev` runs; empty for anything else. */
+function scriptRunBy(command: string): string {
+  return /^(?:pnpm|yarn|npm run)(?: run)? ([\w:.-]+)$/.exec(command.trim())?.[1] ?? '';
+}
+
 export function discoverServices(env: EnvironmentRecord, self?: SelfDashboard): ServiceDef[] {
   const dir = env.path;
   if (!existsSync(dir)) return [];
@@ -384,6 +390,7 @@ export function discoverServices(env: EnvironmentRecord, self?: SelfDashboard): 
         port: svc.port,
         titleHint: svc.titleHint,
         cmdHints: svc.cmdHints,
+        params: typedParams(svc.params ?? manifest.scripts?.[scriptRunBy(svc.command)]?.params),
       });
     }
   } else if (!runsThisDashboard) {

@@ -699,19 +699,20 @@ export function createDashboardApiHandler(manager: DashboardManager, options: Da
           url.searchParams.get('wait') === '1' ||
           body.wait === true;
         const timeoutMs = Number(url.searchParams.get('timeout') ?? body.timeout) || 25_000;
+        const args = typeof body.args === 'string' ? body.args : undefined;
 
         if (action === 'ensure') {
-          const result = await manager.ensureService(envId, serviceId, timeoutMs);
+          const result = await manager.ensureService(envId, serviceId, timeoutMs, args);
           sendJson(res, 200, { ...result, state: snapshotWithNet() });
           return true;
         }
 
         const status =
           action === 'start'
-            ? await manager.startService(envId, serviceId)
+            ? await manager.startService(envId, serviceId, args)
             : action === 'stop'
               ? await manager.stopService(envId, serviceId)
-              : await manager.restartService(envId, serviceId);
+              : await manager.restartService(envId, serviceId, args);
 
         if (wait && (action === 'start' || action === 'restart')) {
           const waited = await manager.waitForServiceReady(envId, serviceId, timeoutMs);

@@ -3,21 +3,26 @@ import { computed } from 'vue';
 import type { ServiceSnapshot } from '../../server/types.ts';
 import { t } from '../i18n/index.ts';
 import { isLocalPage, resolveClientUrl } from '../links.ts';
+import { composeArgs, paramValues } from '../params.ts';
 import { linkChoice } from '../preferences.ts';
+import CopyButton from './CopyButton.vue';
+import ParamFields from './ParamFields.vue';
 import type { ToolLinks } from '../preferences.ts';
 
 const props = defineProps<{
   service: ServiceSnapshot;
   busy?: boolean;
   opening?: boolean;
+  /** The dashboard's network addresses, when network access is on. */
+  lanUrls?: string[];
 }>();
 
 const emit = defineEmits<{
-  start: [];
+  start: [args?: string];
   stop: [];
-  restart: [];
+  restart: [args?: string];
   open: [url: string];
-  startAndOpen: [];
+  startAndOpen: [args?: string];
   logs: [];
 }>();
 
@@ -32,6 +37,16 @@ const remotePage = !isLocalPage(window.location.hostname);
 const setLinks = (event: Event) => {
   linkChoice.setTool(props.service.id, (event.target as HTMLSelectElement).value as ToolLinks);
 };
+const values = computed(() => paramValues(`svc:${props.service.id}`));
+/** Undefined when nothing is picked, so a restart keeps what the service was started with. */
+const pickedArgs = () => composeArgs(props.service.params, values.value) || undefined;
+// On the PC itself the links say localhost, so the addresses for other devices are listed too.
+const otherAddresses = computed(() => {
+  const url = effectiveUrl.value;
+  if (!url || remotePage) return [];
+  const all = (props.lanUrls ?? []).map((lan) => resolveClientUrl(url, new URL(lan).hostname));
+  return all.filter((address) => address !== url);
+});
 const isUp = computed(
   () =>
     props.service.status.state === 'running' ||
@@ -90,6 +105,7 @@ const otherEnvTarget = computed(
           {{ effectiveUrl }}
         </a>
         <span v-else-if="effectiveUrl" class="mono faint">{{ effectiveUrl }}</span>
+        <CopyButton v-if="effectiveUrl" :value="effectiveUrl" />
 
         <span v-if="service.status.health?.ok && service.status.health.statusCode">
           · {{ t.apps.http(service.status.health.statusCode, service.status.health.latencyMs ?? 0) }}
@@ -116,6 +132,21 @@ const otherEnvTarget = computed(
       <p v-else-if="service.status.state === 'otherEnv'" class="small" style="color: var(--other)">
         {{ t.apps.otherEnvNote(otherEnvTarget || '?') }}
       </p>
+
+      <details v-if="otherAddresses.length" class="small">
+        <summary class="muted">{{ t.apps.otherAddresses }}</summary>
+        <div v-for="address in otherAddresses" :key="address" class="row">
+          <a :href="address" target="_blank" rel="noopener noreferrer" class="mono">{{ address }}</a>
+          <CopyButton :value="address" />
+        </div>
+      </details>
+
+      <details v-if="service.params?.length && !isSelf" class="small">
+        <summary class="muted">{{ t.apps.options }}</summary>
+        <ParamFields :params="service.params" :values="values" />
+        <p v-if="pickedArgs()" class="faint"><code class="cmd-code">{{ pickedArgs() }}</code></p>
+      </details>
+      <p v-if="service.status.args" class="small faint">{{ t.apps.startedWith }} <code class="cmd-code">{{ service.status.args }}</code></p>
 
       <details v-if="remotePage && !isSelf && service.url" class="small">
         <summary class="muted">{{ t.apps.advanced }}</summary>
@@ -146,7 +177,7 @@ const otherEnvTarget = computed(
         type="button"
         :title="t.tips.startAndOpen"
         :disabled="busy || opening"
-        @click="emit('startAndOpen')"
+        @click="emit('startAndOpen', pickedArgs())"
       >
         {{ opening ? t.apps.opening : t.apps.startAndOpen }}
       </button>
@@ -157,7 +188,7 @@ const otherEnvTarget = computed(
         type="button"
         :title="inOtherEnv ? t.tips.startAlongside : t.tips.startService"
         :disabled="busy || opening"
-        @click="emit('start')"
+        @click="emit('start', pickedArgs())"
       >
         {{ inOtherEnv ? t.apps.startAlongside : t.apps.start }}
       </button>
@@ -168,7 +199,7 @@ const otherEnvTarget = computed(
         type="button"
         :title="inOtherEnv ? t.tips.takeOver : t.tips.restartService"
         :disabled="busy"
-        @click="emit('restart')"
+        @click="emit('restart', pickedArgs())"
       >
         {{ inOtherEnv ? t.apps.takeOver : t.apps.restart }}
       </button>

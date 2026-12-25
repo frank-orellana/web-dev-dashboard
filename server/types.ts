@@ -42,6 +42,8 @@ export interface ServiceDef {
   titleHint?: string;
   /** Optional command-line substrings to match external processes on alternate ports. */
   cmdHints?: string[];
+  /** Arguments that can be picked before starting. A service without them takes none. */
+  params?: ScriptParamDoc[];
 }
 
 export interface HealthProbe {
@@ -62,6 +64,8 @@ export interface ServiceStatus {
   detectedUrl?: string;
   /** Started beside another server on its usual port, and its own address is not known yet. */
   awaitingUrl?: boolean;
+  /** The arguments it was started with. */
+  args?: string;
   externalEnvName?: string;
   externalPath?: string;
   health?: HealthProbe;
@@ -103,6 +107,12 @@ export interface ScriptParamDoc {
   description: string;
   default?: string;
   example?: string;
+  /** The control on the page. Guessed from the name when not given. */
+  type?: 'flag' | 'select' | 'multiselect' | 'text';
+  /** The choices of a select or multiselect. */
+  options?: string[];
+  /** What joins several choices; a comma by default. */
+  separator?: string;
 }
 
 export interface ManifestScriptDoc {
@@ -127,6 +137,7 @@ export interface ManifestServiceDef {
   port?: number;
   titleHint?: string;
   cmdHints?: string[];
+  params?: ScriptParamDoc[];
 }
 
 export interface DevDashboardManifest {

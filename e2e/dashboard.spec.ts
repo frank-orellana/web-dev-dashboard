@@ -234,3 +234,12 @@ test('a browser on another address can open a tool at localhost', async ({ page,
   await card.getByRole('combobox').selectOption('localhost');
   await expect(card.getByText(/localhost:\d+|127\.0\.0\.1:\d+/)).toBeVisible();
 });
+
+test('a command parameter is picked with a checkbox and reaches the command', async ({ page }) => {
+  await tab(page, /^Commands/).click();
+  const row = page.locator('.cmd-row', { hasText: 'hello' }).first();
+  await row.getByRole('button', { name: /Parameters|Options/ }).click();
+  await row.getByRole('checkbox', { name: '--shout' }).check();
+  await row.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('.log-body')).toContainText('--shout');
+});

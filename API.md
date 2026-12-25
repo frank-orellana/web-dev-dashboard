@@ -41,6 +41,10 @@ These apply to every request, from this PC or any other device:
 
 `PATCH /dashboard-api/environments/:id` (this PC only) takes `{ "name"?, "path"?, "customServices"? }` and returns `{ environment, state }`. The primary environment takes only `name`; an empty one restores the folder's own. A `path` change is refused while something started in the environment is running, or when another environment has that folder.
 
+### Start arguments
+
+`start`, `restart` and `ensure` on a service take `{ "args": "--port 1" }` when the service declares `params`; others refuse it. The same characters are refused as for scripts. A `restart` without `args` uses those of the last start.
+
 ### Starting beside another server
 
 When something else holds a service's usual port at start, the service is left running beside it. Until it prints its own `localhost` address, its status has `awaitingUrl: true` and no `detectedUrl`, and the service's `url` belongs to the other server. Stopping it leaves the other one alone.

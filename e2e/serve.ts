@@ -33,6 +33,7 @@ writeFileSync(
 writeFileSync(
   join(PROJECT_DIR, 'dev-dashboard.json'),
   JSON.stringify({
+    scripts: { hello: { summary: 'Says hello.', params: [{ name: '--shout', description: 'Loudly.' }] } },
     services: [
       {
         id: 'e2e-api',

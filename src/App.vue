@@ -165,13 +165,14 @@ async function clearOpenLogs() {
 async function runServiceAction(
   service: ServiceSnapshot,
   action: 'start' | 'stop' | 'restart',
+  args?: string,
 ) {
   const env = activeEnv.value;
   if (!env) return;
   const k = service.status.logKey;
   busyKeys.value = new Set(busyKeys.value).add(k);
   try {
-    const res = await dashboardApi.serviceAction(env.id, service.id, action);
+    const res = await dashboardApi.serviceAction(env.id, service.id, action, args);
     state.value = res.state;
     if (action === 'start' || action === 'restart') {
       void openLogs(k);
@@ -191,13 +192,13 @@ function openUrl(url: string, serviceId?: string) {
   window.open(resolveClientUrl(url, window.location.hostname, keep), '_blank', 'noopener,noreferrer');
 }
 
-async function startAndOpen(service: ServiceSnapshot) {
+async function startAndOpen(service: ServiceSnapshot, args?: string) {
   const env = activeEnv.value;
   if (!env) return;
   const k = service.status.logKey;
   openingKeys.value = new Set(openingKeys.value).add(k);
   try {
-    await runServiceAction(service, 'start');
+    await runServiceAction(service, 'start', args);
     // Wait up to 25 seconds for the service to report healthy or external.
     const deadline = Date.now() + 25_000;
     while (Date.now() < deadline) {
@@ -635,11 +636,12 @@ onUnmounted(() => {
                 :service="svc"
                 :busy="busyKeys.has(svc.status.logKey)"
                 :opening="openingKeys.has(svc.status.logKey)"
-                @start="runServiceAction(svc, 'start')"
+                :lan-urls="state?.network?.lanUrls"
+                @start="(args?: string) => runServiceAction(svc, 'start', args)"
                 @stop="runServiceAction(svc, 'stop')"
-                @restart="runServiceAction(svc, 'restart')"
+                @restart="(args?: string) => runServiceAction(svc, 'restart', args)"
                 @open="(url: string) => openUrl(url, svc.id)"
-                @start-and-open="startAndOpen(svc)"
+                @start-and-open="(args?: string) => startAndOpen(svc, args)"
                 @logs="openLogs(svc.status.logKey)"
               />
             </div>
@@ -654,11 +656,12 @@ onUnmounted(() => {
                 :service="svc"
                 :busy="busyKeys.has(svc.status.logKey)"
                 :opening="openingKeys.has(svc.status.logKey)"
-                @start="runServiceAction(svc, 'start')"
+                :lan-urls="state?.network?.lanUrls"
+                @start="(args?: string) => runServiceAction(svc, 'start', args)"
                 @stop="runServiceAction(svc, 'stop')"
-                @restart="runServiceAction(svc, 'restart')"
+                @restart="(args?: string) => runServiceAction(svc, 'restart', args)"
                 @open="(url: string) => openUrl(url, svc.id)"
-                @start-and-open="startAndOpen(svc)"
+                @start-and-open="(args?: string) => startAndOpen(svc, args)"
                 @logs="openLogs(svc.status.logKey)"
               />
             </div>
@@ -673,11 +676,12 @@ onUnmounted(() => {
                 :service="svc"
                 :busy="busyKeys.has(svc.status.logKey)"
                 :opening="openingKeys.has(svc.status.logKey)"
-                @start="runServiceAction(svc, 'start')"
+                :lan-urls="state?.network?.lanUrls"
+                @start="(args?: string) => runServiceAction(svc, 'start', args)"
                 @stop="runServiceAction(svc, 'stop')"
-                @restart="runServiceAction(svc, 'restart')"
+                @restart="(args?: string) => runServiceAction(svc, 'restart', args)"
                 @open="(url: string) => openUrl(url, svc.id)"
-                @start-and-open="startAndOpen(svc)"
+                @start-and-open="(args?: string) => startAndOpen(svc, args)"
                 @logs="openLogs(svc.status.logKey)"
               />
             </div>

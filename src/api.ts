@@ -228,10 +228,11 @@ export const dashboardApi = {
     envId: string,
     serviceId: string,
     action: 'start' | 'stop' | 'restart',
+    args?: string,
   ): Promise<{ status: ServiceStatus; state: DashboardStateSnapshot }> {
     return request(
       `/services/${encodeURIComponent(envId)}/${encodeURIComponent(serviceId)}/${action}`,
-      { method: 'POST' },
+      { method: 'POST', body: args ? JSON.stringify({ args }) : undefined },
     );
   },
 

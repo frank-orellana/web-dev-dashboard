@@ -222,6 +222,7 @@ checked against `dev-dashboard.schema.json`, which the package exports.
 | `toolsDirs` | Folders (relative to the project) whose sub-folders with a `dev` script are listed as tool apps. Nothing is scanned unless named here. |
 | `commandDocs` | A markdown file whose tables pair a purpose with a run command, used to describe scripts the `scripts` key does not cover. |
 | `title` | The browser tab title. Without it the tab says `<project name> - Dev Dashboard`, or `Dev Dashboard` when the dashboard runs in its own folder. |
+| `params` | On a script or service: the arguments offered under **Options**. A name such as `--headed` is a checkbox, `--target <web \| android>` a list, and anything that takes a value a text field. `type` (`flag`, `select`, `multiselect`, `text`), `options` and `separator` override that. Values cannot hold quotes or shell characters. |
 | `scripts` | Documentation for each `package.json` script: `summary`, `details`, `category`, `runnable`, `reason`, `params`, `examples`. |
 
 ## Security

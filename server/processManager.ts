@@ -175,6 +175,8 @@ interface ManagedServiceRuntime {
   crashed?: boolean;
   /** The usual port, when something else held it at start: what answers there is not this service. */
   takenPort?: number;
+  /** The arguments of the last start, which a restart uses again. */
+  args?: string;
 }
 
 interface ManagedScriptRuntime {
@@ -353,9 +355,14 @@ export class DashboardManager {
     return { envPath: env.path, def };
   }
 
-  async startService(envId: string, serviceId: string): Promise<ServiceStatus> {
+  async startService(envId: string, serviceId: string, extraArgs?: string): Promise<ServiceStatus> {
     const { def } = this.findService(envId, serviceId);
     if (def.kind === 'dashboard') throw new Error(SELF_CONTROL_MESSAGE);
+    const args = checkScriptArgs(extraArgs);
+    if (args && !def.params) throw new Error(`Service "${serviceId}" declares no parameters, so it takes no arguments`);
+    // npm passes a script only what follows `--`.
+    const separator = /^npm\b/.test(def.command) && !def.command.includes(' -- ') ? ' -- ' : ' ';
+    const command = args ? `${def.command}${separator}${args}` : def.command;
     this.adoptRuns();
     const key = this.serviceKey(envId, serviceId);
     // Look before starting: another copy may hold the usual port.
@@ -370,10 +377,11 @@ export class DashboardManager {
     this.health.delete(key);
     const runtime: ManagedServiceRuntime = { stopping: false, crashed: false };
     this.services.set(key, runtime);
-    this.appendLog(key, 'system', `$ ${def.command}  (cwd: ${def.cwd})`);
+    this.appendLog(key, 'system', `$ ${command}  (cwd: ${def.cwd})`);
     const run = startRun(this.runsDir, {
       key,
-      command: def.command,
+      command,
+      args,
       cwd: def.cwd,
       env: { ...process.env, FORCE_COLOR: '0' },
     });
@@ -396,6 +404,7 @@ export class DashboardManager {
     runtime.startedAt = run.meta.startedAt;
     runtime.detectedUrl = run.meta.detectedUrl;
     runtime.takenPort = run.meta.takenPort;
+    runtime.args = run.meta.args;
     run.watch({
       output: (stream, text, ts) => {
         this.appendLog(key, stream, text, ts);
@@ -503,9 +512,11 @@ export class DashboardManager {
     return this.computeServiceStatus(envId, def);
   }
 
-  async restartService(envId: string, serviceId: string): Promise<ServiceStatus> {
+  /** Without arguments of its own, a restart uses those of the last start. */
+  async restartService(envId: string, serviceId: string, args?: string): Promise<ServiceStatus> {
+    const last = this.services.get(this.serviceKey(envId, serviceId))?.args;
     await this.stopService(envId, serviceId);
-    return this.startService(envId, serviceId);
+    return this.startService(envId, serviceId, args ?? last);
   }
 
   resolveEnvId(envIdOrAuto: string | undefined, pathHint?: string): string {
@@ -556,6 +567,7 @@ export class DashboardManager {
     envId: string,
     serviceId: string,
     timeoutMs = 25_000,
+    args?: string,
   ): Promise<{ ready: boolean; started: boolean; status: ServiceStatus; url?: string }> {
     await this.refreshHealth();
     const current = this.getServiceSnapshot(envId, serviceId);
@@ -567,7 +579,7 @@ export class DashboardManager {
     ) {
       return { ready: true, started: false, status: current.status, url: currentUrl };
     }
-    await this.startService(envId, serviceId);
+    await this.startService(envId, serviceId, args);
     const waited = await this.waitForServiceReady(envId, serviceId, timeoutMs);
     return { ...waited, started: true };
   }
@@ -841,6 +853,7 @@ export class DashboardManager {
       lastExitCode: runtime?.lastExitCode,
       detectedUrl: runtime?.detectedUrl ?? external?.url,
       awaitingUrl: awaitingUrl || undefined,
+      args: managed ? runtime?.args : undefined,
       externalEnvName: external?.otherEnvName,
       externalPath: external?.otherPath,
       health: probe,

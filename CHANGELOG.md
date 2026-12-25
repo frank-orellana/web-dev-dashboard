@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Parameters of commands, and of services that declare them, can be picked under **Options**: checkboxes,
+  lists and text fields.
+- Server links can be copied. On the PC itself, the addresses for other devices are listed too.
+
 ## 0.3.0 - 2026-12-22
 
 - HTTPS certificates can optionally be signed by a local certificate authority: install it once on a device

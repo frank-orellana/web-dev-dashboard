@@ -5,6 +5,23 @@
   "description": "Project-level documentation for services, tool directories, and package.json scripts shown in the Dev Dashboard.",
   "type": "object",
   "additionalProperties": false,
+  "$defs": {
+    "param": {
+      "type": "object",
+      "required": ["name", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "As in a usage line: `--headed`, `--map <id>`, `--target <web | android>`, `<port>`." },
+        "description": { "type": "string" },
+        "default": { "type": "string" },
+        "example": { "type": "string" },
+        "examples": { "type": "array", "items": { "type": "string" } },
+        "type": { "enum": ["flag", "select", "multiselect", "text"], "description": "The control. Guessed from the name when not given." },
+        "options": { "type": "array", "items": { "type": "string" }, "description": "The choices of a select or multiselect." },
+        "separator": { "type": "string", "description": "What joins several choices; a comma by default." }
+      }
+    }
+  },
   "properties": {
     "$schema": { "type": "string" },
     "title": {
@@ -38,7 +55,8 @@
           "healthUrl": { "type": "string" },
           "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
           "titleHint": { "type": "string" },
-          "cmdHints": { "type": "array", "items": { "type": "string" } }
+          "cmdHints": { "type": "array", "items": { "type": "string" } },
+          "params": { "type": "array", "items": { "$ref": "#/$defs/param" }, "description": "Arguments that can be picked before starting." }
         }
       }
     },
@@ -56,20 +74,7 @@
           "runnable": { "type": "boolean" },
           "reason": { "type": "string" },
           "supportsArgs": { "type": "boolean" },
-          "params": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["name", "description"],
-              "additionalProperties": false,
-              "properties": {
-                "name": { "type": "string" },
-                "description": { "type": "string" },
-                "default": { "type": "string" },
-                "example": { "type": "string" }
-              }
-            }
-          },
+          "params": { "type": "array", "items": { "$ref": "#/$defs/param" } },
           "examples": {
             "type": "array",
             "items": { "type": "string" }
