@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-25
 
 - Parameters of commands and services can be picked under **Options**: checkboxes, lists and text fields, or
   typed freely. Each browser remembers them and shows the command it will run. Vite apps offer `--host` and
