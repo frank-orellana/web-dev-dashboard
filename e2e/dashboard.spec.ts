@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('shows the project the dashboard manages', async ({ page }) => {
-  await expect(page).toHaveTitle('e2e-project - Dev Dashboard');
+  await expect(page).toHaveTitle('WDD - e2e-project');
   await expect(page.getByRole('heading', { name: 'Apps & Services' })).toBeVisible();
   await expect(page.getByText('e2e-project').first()).toBeVisible();
   await expect(page.locator('article.card', { hasText: 'E2E API' })).toBeVisible();

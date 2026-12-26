@@ -1,7 +1,7 @@
 import { createApp } from 'vue';
 import App from './App.vue';
 import './dashboard.css';
-import { t } from './i18n/index.ts';
+import { DEFAULT_TITLE } from './title.ts';
 
-document.title = t.brand;
+document.title = DEFAULT_TITLE;
 createApp(App).mount('#app');

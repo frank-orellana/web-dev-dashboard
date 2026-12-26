@@ -27,7 +27,7 @@
     "title": {
       "type": "string",
       "maxLength": 120,
-      "description": "The browser tab title. Without it the tab says \"<project name> - Dev Dashboard\", or \"Dev Dashboard\" when the dashboard runs in its own folder."
+      "description": "The browser tab title. Without it the tab says \"WDD - <project name>\", or \"WDD\" when the dashboard runs in its own folder. With more than one environment, the name of the environment on screen follows."
     },
     "toolsDirs": {
       "type": "array",
