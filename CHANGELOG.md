@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: restarting the dashboard after upgrading it started the old version again.
+
 ## 0.4.0 - 2026-12-25
 
 - Parameters of commands and services can be picked under **Options**: checkboxes, lists and text fields, or

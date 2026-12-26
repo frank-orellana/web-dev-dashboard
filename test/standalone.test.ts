@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeFolder } from './removeFolder.ts';
 
 // These tests run the real server (server/standalone.ts) as a separate process, the way `serve` and the
 // `web-dev-dashboard` command do. Every instance gets stores in a temp folder, never ~/.web-dev-dashboard.
@@ -23,7 +24,13 @@ interface Instance {
   waitFor: (pattern: RegExp, timeoutMs?: number) => Promise<string>;
 }
 
-function startStandalone(root: string, name: string, port: number, args: string[] = []): Instance {
+function startStandalone(
+  root: string,
+  name: string,
+  port: number,
+  args: string[] = [],
+  script = join(repoRoot, 'server', 'standalone.ts'),
+): Instance {
   const folder = join(root, name);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'package.json'), JSON.stringify({ name }));
@@ -36,7 +43,7 @@ function startStandalone(root: string, name: string, port: number, args: string[
     DASHBOARD_DEVICES: join(root, 'devices.json'),
     DASHBOARD_ACCESS: join(root, 'access.json'),
   });
-  const child = spawn(process.execPath, [join(repoRoot, 'server', 'standalone.ts'), ...args], {
+  const child = spawn(process.execPath, [script, ...args], {
     cwd: repoRoot,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -275,5 +282,58 @@ test('a restart is not held up by an open event stream, and one that fails leave
         // already gone
       }
     }
+  }
+});
+
+// A package manager upgrades by pointing node_modules/web-dev-dashboard at another version's folder.
+test('a restart after an upgrade runs the new version, not the folder the old one came from', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'standalone-upgrade-'));
+  const version = (name: string): string => {
+    const dir = join(root, name);
+    cpSync(join(repoRoot, 'server'), join(dir, 'server'), { recursive: true });
+    cpSync(join(repoRoot, 'package.json'), join(dir, 'package.json'));
+    mkdirSync(join(dir, 'dist'));
+    writeFileSync(join(dir, 'dist', 'index.html'), name);
+    return dir;
+  };
+  const link = join(root, 'installed');
+  const pointAt = (dir: string) => {
+    rmSync(link, { recursive: true, force: true });
+    symlinkSync(dir, link, 'junction');
+  };
+  const port = await freePortNumber();
+  const page = async () => (await fetch(`http://127.0.0.1:${port}/`)).text();
+  const first = version('v1');
+  const second = version('v2');
+  pointAt(first);
+  const instance = startStandalone(root, 'upgraded', port, [], join(link, 'server', 'standalone.ts'));
+  let newPid: number | undefined;
+  try {
+    await instance.waitFor(/listening at/);
+    const before = await health(port);
+    assert.ok(before);
+    assert.equal(await page(), 'v1');
+
+    pointAt(second);
+    await fetch(`http://127.0.0.1:${port}/dashboard-api/dashboard/restart`, { method: 'POST' });
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline && !newPid) {
+      const now = await health(port);
+      if (now && now.pid !== before.pid) newPid = now.pid;
+      else await new Promise((done) => setTimeout(done, 300));
+    }
+    assert.ok(newPid, `a new process should answer. Output:\n${instance.output()}`);
+    assert.equal(await page(), 'v2');
+  } finally {
+    await cleanUp(join(root, 'upgraded'), [port], [instance]);
+    // The restarted process is detached from this test, so stop it by the pid it reported.
+    if (newPid) {
+      try {
+        process.kill(newPid);
+      } catch {
+        // already gone
+      }
+    }
+    await removeFolder(root);
   }
 });

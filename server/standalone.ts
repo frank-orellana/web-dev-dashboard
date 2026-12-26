@@ -33,7 +33,9 @@ function findPackageRoot(start: string): string {
 }
 
 const dashboardDir = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
-const selfScript = fileURLToPath(import.meta.url);
+// The path this was started through, which a restart runs again. Unlike import.meta.url it keeps the links in it:
+// an upgrade points node_modules/web-dev-dashboard at the new version's folder.
+const startScript = process.argv[1];
 const distDir = resolve(dashboardDir, 'dist');
 // The workspace the dashboard manages: DASHBOARD_ROOT, or the folder it was started from.
 const defaultRepoRoot = resolve(process.env.DASHBOARD_ROOT || process.cwd());
@@ -123,7 +125,7 @@ let restartError: string | undefined;
 /** Starts the replacement process. Resolves once it listens (undefined), or with why it did not. */
 function startReplacement(): Promise<string | undefined> {
   // The arguments are passed on, so a `--new` dashboard restarts as a separate one.
-  const child = spawn(process.execPath, [selfScript, ...process.argv.slice(2)], {
+  const child = spawn(process.execPath, [startScript, ...process.argv.slice(2)], {
     cwd: process.cwd(),
     env: process.env,
     detached: true,
