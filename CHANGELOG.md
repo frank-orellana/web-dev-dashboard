@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-26
 
 - Fixed: restarting the dashboard after upgrading it started the old version again.
 
