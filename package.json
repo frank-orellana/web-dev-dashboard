@@ -26,7 +26,7 @@
   "engines": {
     "node": ">=22.18"
   },
-  "packageManager": "pnpm@10.34.10",
+  "packageManager": "pnpm@12.31.0",
   "bin": {
     "web-dev-dashboard": "lib/server/standalone.js"
   },

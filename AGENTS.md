@@ -56,7 +56,7 @@ pnpm build:lib      # compiles server/ to lib/ for the published package
 ```
 
 If `pnpm add` crashes with an out-of-memory error on Windows, run the version pinned in
-`package.json`'s `packageManager` field through npx instead: `npx --yes pnpm@10.34.10 add -D <pkg>`.
+`package.json`'s `packageManager` field through npx instead: `npx --yes pnpm@12.31.0 add -D <pkg>`.
 
 ## Experiments without touching real data
 
