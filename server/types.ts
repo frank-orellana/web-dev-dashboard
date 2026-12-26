@@ -142,7 +142,7 @@ export interface ManifestServiceDef {
 
 export interface DevDashboardManifest {
   $schema?: string;
-  /** The browser tab title, replacing the default "<project name> - Dev Dashboard". */
+  /** The browser tab title, replacing the default "WDD - <project name>". */
   title?: string;
   services?: ManifestServiceDef[];
   /** Folders (relative to the project) whose sub-folders with a `dev` script are listed as tool apps. */

@@ -245,15 +245,15 @@ test('classifyExternalOrigin distinguishes this environment from other environme
   });
 });
 
-test('dashboardTitle: other projects get "<name> - Dev Dashboard", the dashboard\'s own folder gets "Dev Dashboard"', () => {
+test('dashboardTitle: other projects get "WDD - <name>", the dashboard\'s own folder gets "WDD"', () => {
   const shop = makeProject({ 'package.json': JSON.stringify({ name: '@acme/shop' }) });
   const self = makeProject({ 'package.json': JSON.stringify({ name: 'web-dev-dashboard' }) });
   const bare = makeProject({});
   try {
-    assert.equal(dashboardTitle(shop.dir), '@acme/shop - Dev Dashboard');
-    assert.equal(dashboardTitle(self.dir, { root: self.dir, port: 5190 }), 'Dev Dashboard');
+    assert.equal(dashboardTitle(shop.dir), 'WDD - @acme/shop');
+    assert.equal(dashboardTitle(self.dir, { root: self.dir, port: 5190 }), 'WDD');
     // No package.json name: the folder name is the project name.
-    assert.equal(dashboardTitle(bare.dir), `${bare.dir.split(/[\\/]/).pop()} - Dev Dashboard`);
+    assert.equal(dashboardTitle(bare.dir), `WDD - ${bare.dir.split(/[\\/]/).pop()}`);
   } finally {
     shop.cleanup();
     self.cleanup();
@@ -277,7 +277,7 @@ test('dashboardTitle: a title in dev-dashboard.json replaces the default, trimme
     assert.equal(dashboardTitle(custom.dir, { root: custom.dir, port: 5190 }), 'Shop admin');
     assert.equal(dashboardTitle(long.dir).length, 120);
     // A non-text title is ignored, so the default applies.
-    assert.equal(dashboardTitle(notText.dir), 'shop - Dev Dashboard');
+    assert.equal(dashboardTitle(notText.dir), 'WDD - shop');
   } finally {
     custom.cleanup();
     long.cleanup();

@@ -13,6 +13,7 @@ import { resolveClientUrl } from './links.ts';
 import { waitForRestart } from './restart.ts';
 import { linkChoice, moveLocalPins } from './preferences.ts';
 import { formatRoute, parseRoute, type Route, type Tab } from './route.ts';
+import { tabTitle } from './title.ts';
 import CommandsView from './components/CommandsView.vue';
 import UiIcon from './components/UiIcon.vue';
 import DevicesView from './components/DevicesView.vue';
@@ -23,14 +24,6 @@ import ServiceCard from './components/ServiceCard.vue';
 import { i18n, t } from './i18n/index.ts';
 
 const state = ref<DashboardStateSnapshot | null>(null);
-/** The browser tab: the title the server computed for the primary workspace (see dashboardTitle). */
-watch(
-  () => state.value?.title,
-  (title) => {
-    document.title = title || 'Dev Dashboard';
-  },
-  { immediate: true },
-);
 /** Only the computer that runs the dashboard may restart or stop it, or change folders. */
 const isHost = computed(() => state.value?.network?.isLocalClient ?? false);
 const initialRoute = parseRoute(window.location);
@@ -95,6 +88,14 @@ const activeEnv = computed<EnvironmentSnapshot | undefined>(() => {
   const envs = state.value?.environments ?? [];
   return envs.find((e) => e.id === activeEnvId.value) ?? envs[0];
 });
+/** The browser tab: the server's title for the primary workspace, plus the environment when there are several. */
+watch(
+  () => tabTitle(state.value?.title, state.value?.environments.length ?? 0, activeEnv.value?.name),
+  (title) => {
+    document.title = title;
+  },
+  { immediate: true },
+);
 
 const primaryServices = computed(() =>
   (activeEnv.value?.services ?? []).filter(

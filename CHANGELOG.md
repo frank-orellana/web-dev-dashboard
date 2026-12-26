@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The browser tab now reads `WDD - <project name>`, followed by the environment's name when there is more than
+  one, as in `WDD - shop - shop-copy-2`.
+
 ## 0.4.1 - 2026-12-26
 
 - Fixed: restarting the dashboard after upgrading it started the old version again.
